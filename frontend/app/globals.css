@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+@theme {
+  /* Canvas — near-black with a cool blue cast, never pure #000 */
+  --color-bg-base:      oklch(0.15 0.015 265);  /* page background       */
+  --color-bg-surface:   oklch(0.19 0.018 265);  /* cards, panels         */
+  --color-bg-raised:    oklch(0.23 0.020 265);  /* inputs, hover states  */
+  --color-bg-overlay:   oklch(0.17 0.020 265);  /* modals, popovers      */
+
+  /* Borders — low contrast, the glow does the separating */
+  --color-border:       oklch(0.28 0.025 265);
+  --color-border-bright:oklch(0.38 0.040 265);  /* hover / focus         */
+
+  /* Text */
+  --color-text-primary:   oklch(0.97 0.005 265);
+  --color-text-secondary: oklch(0.72 0.015 265);
+  --color-text-muted:     oklch(0.55 0.018 265);
+
+  /* Accent — cyan. Interactive, live, "now". */
+  --color-accent:        oklch(0.78 0.14 195);
+  --color-accent-bright: oklch(0.86 0.16 195);  /* glow core             */
+  --color-accent-dim:    oklch(0.45 0.09 195);  /* borders, rings        */
+
+  /* Secondary — violet. Gradients and ambient only. Never a button. */
+  --color-violet:        oklch(0.65 0.19 295);
+
+  /* Semantic */
+  --color-up:      oklch(0.80 0.17 155);  /* price rose, bid accepted    */
+  --color-down:    oklch(0.70 0.19 15);   /* outbid, error, rejected     */
+  --color-warn:    oklch(0.82 0.16 75);   /* ending soon, reconnecting   */
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+body {
+  background: var(--color-bg-base);
+  color: var(--color-text-primary);
+  color-scheme: dark;
+  font-family: var(--font-sans), sans-serif;
+}
+code, .font-mono { font-variant-numeric: tabular-nums; }
+.effect-layer { position: fixed; inset: 0; pointer-events: none; }
+.ambient-glow {
+  opacity: .06;
+  background: radial-gradient(ellipse at 35% 36%, var(--color-accent), transparent 58%),
+              radial-gradient(ellipse at 80% 68%, var(--color-violet), transparent 50%);
+}
+.grid-substrate {
+  opacity: .04;
+  background: radial-gradient(circle, white 1px, transparent 1.5px) 0 0 / 32px 32px;
+  mask-image: radial-gradient(ellipse, black 25%, transparent 80%);
+}
+.grain-overlay {
+  opacity: .03;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='white' filter='url(%23grain)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
+}
+.edge-panel {
+  position: relative;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  background: var(--color-bg-surface);
+}
+.edge-panel::before {
+  content: "";
+  position: absolute;
+  inset: -1px 5% auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--color-accent) 40%, transparent), transparent);
+}
+.edge-panel[data-glow="subtle"] { box-shadow: 0 0 36px color-mix(in oklch, var(--color-accent) 3%, transparent); }
+.edge-panel[data-glow="strong"] { box-shadow: 0 0 40px color-mix(in oklch, var(--color-accent) 10%, transparent); }
+/* A price change flashes the value. Opacity only — animating box-shadow or filter
+   repaints every frame, which is what makes busy auctions drop frames. */
+@keyframes price-flash {
+  from { opacity: .5; }
+  to   { opacity: 0; }
+}
+.price-flash {
+  position: absolute;
+  inset: -.5rem -1rem;
+  border-radius: .75rem;
+  background: radial-gradient(ellipse at center, var(--color-accent), transparent 70%);
+  opacity: 0;
+  pointer-events: none;
+  animation: price-flash 600ms ease-out;
+}
+
+/* New bids slide in from above. Transform only. */
+@keyframes bid-row-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: none; }
+}
+.bid-row { animation: bid-row-in 280ms cubic-bezier(.22, 1, .36, 1); }
+
+/* Dark themes make the default browser outline nearly invisible, so focus is explicit. */
+.focus-ring:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Instrument framing. Used on the live bid panel only. */
+.hud-corner {
+  position: absolute;
+  width: .75rem;
+  height: .75rem;
+  border-color: color-mix(in oklch, var(--color-accent) 50%, transparent);
+  pointer-events: none;
+}
+.hud-corner-tl { top: .5rem; left: .5rem; border-top: 1px solid; border-left: 1px solid; }
+.hud-corner-tr { top: .5rem; right: .5rem; border-top: 1px solid; border-right: 1px solid; }
+.hud-corner-bl { bottom: .5rem; left: .5rem; border-bottom: 1px solid; border-left: 1px solid; }
+.hud-corner-br { bottom: .5rem; right: .5rem; border-bottom: 1px solid; border-right: 1px solid; }
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .35; }
+}
+.live-pulse { animation: live-pulse 2s ease-in-out infinite; }
+
+/* Inside the final minute this is the only thing on the page that moves. */
+@keyframes countdown-urgent {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .55; }
+}
+.countdown-urgent { animation: countdown-urgent 1s steps(2, end) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .live-pulse,
+  .countdown-urgent {
+    animation: none;
+  }
+  /* The flash carries information, so it stays — but nothing moves. */
+  .bid-row { animation: none; }
+  .price-flash { animation-duration: 400ms; }
+  *, *::before, *::after {
+    transition-duration: .01ms !important;
+  }
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: .45rem;
+  color: var(--color-bg-base);
+  background: var(--color-accent);
+}
