@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+!.env.local.example
+node_modules/
+.next/
+*.tsbuildinfo
+backend/bin/
+backend/api
+*.test
+.DS_Store
