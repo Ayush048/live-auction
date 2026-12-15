@@ -11,11 +11,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/uuid"
 
 	"liveauction/internal/bid"
 	"liveauction/internal/db/gen"
 	"liveauction/internal/realtime"
+	"liveauction/internal/user"
 )
 
 // Deps are the collaborators the HTTP layer needs.
@@ -27,24 +27,30 @@ type Deps struct {
 	Bids           *bid.Service
 	Bus            realtime.Bus
 	SSE            *realtime.SSE
+	Users          *user.Service
+	Tokens         *user.Tokens
+
+	// Production tightens cookie flags for a cross-site frontend.
+	Production bool
 
 	// PprofEnabled exposes /debug/pprof. Off by default and never on in production.
 	PprofEnabled bool
-
-	// DebugUserID is the fallback bidder until Phase 3 adds authentication.
-	DebugUserID uuid.UUID
 }
 
 // Router constructs the HTTP handler and its middleware.
 func Router(d Deps) http.Handler {
 	log, origins, ping := d.Log, d.AllowedOrigins, d.Ping
 	h := &handlers{
-		log:         log,
-		queries:     d.Queries,
-		bids:        d.Bids,
-		bus:         d.Bus,
-		sse:         d.SSE,
-		debugUserID: d.DebugUserID,
+		log:        log,
+		queries:    d.Queries,
+		bids:       d.Bids,
+		bus:        d.Bus,
+		sse:        d.SSE,
+		users:      d.Users,
+		tokens:     d.Tokens,
+		loginLimit: newRateLimiter(10, time.Minute),
+		bidLimit:   newRateLimiter(5, 10*time.Second),
+		production: d.Production,
 	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP)
@@ -93,13 +99,28 @@ func Router(d Deps) http.Handler {
 		status(w, 200, "ok")
 	})
 
+	r.Route("/api/auth", func(api chi.Router) {
+		api.Post("/register", h.register)
+		api.Post("/login", h.login)
+		api.Post("/refresh", h.refresh)
+		api.Post("/logout", h.logout)
+	})
+
+	r.With(h.requireAuth).Get("/api/me", h.me)
+
 	r.Route("/api/auctions", func(api chi.Router) {
-		api.Get("/", h.listAuctions)
-		api.Post("/", h.createAuction)
-		api.Get("/{id}", h.getAuction)
-		api.Get("/{id}/bids", h.listBids)
-		api.Post("/{id}/bids", h.placeBid)
+		// Reading is public; a signed-in visitor is attached when a token is present so
+		// their own bids can be marked.
+		api.With(h.optionalAuth).Get("/", h.listAuctions)
+		api.With(h.optionalAuth).Get("/{id}", h.getAuction)
+		api.With(h.optionalAuth).Get("/{id}/bids", h.listBids)
+
+		// EventSource cannot send an Authorization header, so streams stay public and
+		// carry no per-user content. Phase 4's WebSocket handles targeted events.
 		api.Get("/{id}/stream", h.streamAuction)
+
+		api.With(h.requireAuth).Post("/", h.createAuction)
+		api.With(h.requireAuth).Post("/{id}/bids", h.placeBid)
 	})
 
 	// One stream covering many auctions, for the catalogue.

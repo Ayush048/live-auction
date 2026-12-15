@@ -1,5 +1,6 @@
 -include .env
 POSTGRES_PASSWORD ?= devpassword
+JWT_SECRET ?= dev-only-secret-do-not-use-in-production-32b
 DATABASE_URL ?= postgres://liveauction:$(POSTGRES_PASSWORD)@localhost:5432/liveauction?sslmode=disable
 export
 

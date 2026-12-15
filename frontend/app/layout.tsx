@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { AmbientGlow } from "@/components/fx/AmbientGlow";
 import { GridSubstrate } from "@/components/fx/GridSubstrate";
 import { GrainOverlay } from "@/components/fx/GrainOverlay";
+import { SiteHeader } from "@/components/SiteHeader";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -22,7 +23,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <GridSubstrate />
         <GrainOverlay />
         <Providers>
-          <div className="relative">{children}</div>
+          <div className="relative">
+            <SiteHeader />
+            {children}
+          </div>
         </Providers>
       </body>
     </html>

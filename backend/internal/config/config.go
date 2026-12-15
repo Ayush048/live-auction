@@ -8,15 +8,13 @@ import (
 	"os"
 	"strconv"
 	"strings"
-
-	"github.com/google/uuid"
 )
 
-// SeededUserID is the first user created by `make seed`. It is the fallback bidder for
-// the Phase 1 debug header.
-//
-// TODO(phase-3): remove along with X-Debug-User-ID once authentication exists.
+// SeededUserID is the first user created by `make seed`.
 const SeededUserID = "11111111-1111-4111-8111-111111111111"
+
+// minJWTSecretLength matches the floor enforced by the token service.
+const minJWTSecretLength = 32
 
 // Config holds validated startup settings.
 type Config struct {
@@ -26,7 +24,7 @@ type Config struct {
 	Env            string
 	LogLevel       slog.Level
 	PprofEnabled   bool
-	DebugUserID    uuid.UUID
+	JWTSecret      []byte
 }
 
 func setting(key, fallback string) string {
@@ -60,11 +58,11 @@ func Load() (Config, error) {
 		}
 		cfg.AllowedOrigins = append(cfg.AllowedOrigins, origin)
 	}
-	debugUserID, err := uuid.Parse(setting("DEBUG_USER_ID", SeededUserID))
-	if err != nil {
-		return cfg, fmt.Errorf("DEBUG_USER_ID must be a UUID: %w", err)
+	secret := os.Getenv("JWT_SECRET")
+	if len(secret) < minJWTSecretLength {
+		return cfg, fmt.Errorf("JWT_SECRET is required and must be at least %d bytes", minJWTSecretLength)
 	}
-	cfg.DebugUserID = debugUserID
+	cfg.JWTSecret = []byte(secret)
 	cfg.PprofEnabled = setting("PPROF_ENABLED", "false") == "true"
 	return cfg, nil
 }

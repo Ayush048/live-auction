@@ -184,7 +184,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		}
 	}
 	log.Info("seeded auctions", "count", len(auctions))
-	log.Info("debug bidder", "user_id", config.SeededUserID, "display_name", users[0].name)
+	// Seeded accounts have no usable password: register through the API to get one.
+	log.Info("seeded accounts cannot sign in; register a new account to bid")
 	return nil
 }
 

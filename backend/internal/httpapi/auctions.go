@@ -17,6 +17,7 @@ import (
 	"liveauction/internal/bid"
 	"liveauction/internal/db/gen"
 	"liveauction/internal/realtime"
+	"liveauction/internal/user"
 )
 
 const (
@@ -29,12 +30,16 @@ const (
 )
 
 type handlers struct {
-	log         *slog.Logger
-	queries     *gen.Queries
-	bids        *bid.Service
-	bus         realtime.Bus
-	sse         *realtime.SSE
-	debugUserID uuid.UUID
+	log        *slog.Logger
+	queries    *gen.Queries
+	bids       *bid.Service
+	bus        realtime.Bus
+	sse        *realtime.SSE
+	users      *user.Service
+	tokens     *user.Tokens
+	loginLimit *rateLimiter
+	bidLimit   *rateLimiter
+	production bool
 }
 
 // streamAuction serves the Server-Sent Event stream for one auction.
@@ -69,18 +74,6 @@ func (h *handlers) streamAuctions(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, id)
 	}
 	h.sse.ServeAuctions(w, r, ids)
-}
-
-// currentUser resolves the acting user.
-//
-// TODO(phase-3): replace with real authentication. Until then the bidder comes from an
-// X-Debug-User-ID header, falling back to a seeded user.
-func (h *handlers) currentUser(r *http.Request) (uuid.UUID, error) {
-	raw := r.Header.Get("X-Debug-User-ID")
-	if raw == "" {
-		return h.debugUserID, nil
-	}
-	return uuid.Parse(raw)
 }
 
 func parseLimit(r *http.Request, fallback, max int) (int, error) {
@@ -228,9 +221,10 @@ func (h *handlers) listBids(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) createAuction(w http.ResponseWriter, r *http.Request) {
-	sellerID, err := h.currentUser(r)
-	if err != nil {
-		badRequest(w, r, h.log, "malformed X-Debug-User-ID")
+	// The seller comes from the token, never from the request body.
+	seller, ok := userFrom(r.Context())
+	if !ok {
+		unauthorized(w, r, h.log)
 		return
 	}
 
@@ -269,7 +263,7 @@ func (h *handlers) createAuction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	created, err := h.queries.CreateAuction(r.Context(), gen.CreateAuctionParams{
-		SellerID:          sellerID,
+		SellerID:          seller.ID,
 		Title:             req.Title,
 		Description:       req.Description,
 		ImageUrl:          req.ImageURL,
@@ -304,9 +298,13 @@ func (h *handlers) placeBid(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, r, h.log, "malformed auction id")
 		return
 	}
-	bidderID, err := h.currentUser(r)
-	if err != nil {
-		badRequest(w, r, h.log, "malformed X-Debug-User-ID")
+	bidder, ok := userFrom(r.Context())
+	if !ok {
+		unauthorized(w, r, h.log)
+		return
+	}
+	if allowed, retryAfter := h.bidLimit.allow(bidder.ID.String()); !allowed {
+		tooManyRequests(w, r, h.log, retryAfter)
 		return
 	}
 	idempotencyKey := r.Header.Get("Idempotency-Key")
@@ -321,21 +319,11 @@ func (h *handlers) placeBid(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resolved before the transaction so that no extra query runs while the auction row
-	// lock is held.
-	bidder, err := h.queries.GetUserByID(r.Context(), bidderID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			badRequest(w, r, h.log, "unknown bidder; run `make seed` or set X-Debug-User-ID")
-			return
-		}
-		writeError(w, r, h.log, err)
-		return
-	}
-
+	// The display name comes from the token, so no extra query runs while the auction
+	// row lock is held.
 	result, err := h.bids.PlaceBid(r.Context(), bid.Params{
 		AuctionID:      auctionID,
-		BidderID:       bidderID,
+		BidderID:       bidder.ID,
 		BidderName:     bidder.DisplayName,
 		AmountCents:    req.AmountCents,
 		IdempotencyKey: idempotencyKey,

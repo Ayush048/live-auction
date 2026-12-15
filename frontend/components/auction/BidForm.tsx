@@ -1,10 +1,13 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 import { auctionKeys, placeBid } from "@/lib/api/auctions";
 import { ApiError } from "@/lib/api/client";
+import { useAuth } from "@/lib/auth/store";
 import { formatCents } from "@/lib/format";
 import type { ErrorPayload } from "@/lib/types/protocol";
 
@@ -26,6 +29,8 @@ function messageFor(error: unknown): string {
 
 export function BidForm({ auctionId, minNextBidCents, incrementCents, disabled, disabledReason }: Props) {
   const queryClient = useQueryClient();
+  const pathname = usePathname();
+  const status = useAuth((state) => state.status);
   const [typed, setTyped] = useState<string | null>(null);
 
   // Derived rather than synced with an effect: the field follows the asking price up as
@@ -43,6 +48,19 @@ export function BidForm({ auctionId, minNextBidCents, incrementCents, disabled, 
       <p className="rounded-xl border border-border bg-bg-raised px-4 py-3 text-sm text-text-muted">
         {disabledReason ?? "This auction is not accepting bids."}
       </p>
+    );
+  }
+
+  // Bidding needs an account, and the server would reject it anyway. Saying so here
+  // beats letting someone type an amount and then bounce off a 401.
+  if (status !== "authenticated") {
+    return (
+      <Link
+        href={`/login?next=${encodeURIComponent(pathname)}`}
+        className="focus-ring block rounded-xl bg-accent py-3 text-center font-medium text-bg-base"
+      >
+        {status === "loading" ? "…" : "Sign in to bid"}
+      </Link>
     );
   }
 

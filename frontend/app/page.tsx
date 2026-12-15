@@ -16,13 +16,6 @@ export default async function Home() {
 
   return (
     <div className="mx-auto min-h-screen max-w-6xl px-6 sm:px-10">
-      <header className="flex items-center gap-3 border-b border-border py-6 font-semibold">
-        <span aria-hidden="true" className="brand-mark">
-          ↗
-        </span>
-        Live Auction
-      </header>
-
       <main className="py-16 sm:py-24">
         <section className="mx-auto max-w-2xl text-center">
           <h1 className="text-[clamp(2.5rem,7vw,4rem)] leading-[1.05] font-medium tracking-tight">

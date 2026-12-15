@@ -17,6 +17,7 @@ import (
 	"liveauction/internal/db/gen"
 	"liveauction/internal/httpapi"
 	"liveauction/internal/realtime"
+	"liveauction/internal/user"
 )
 
 func run() error {
@@ -38,6 +39,10 @@ func run() error {
 	}()
 	queries := gen.New(pool)
 	bus := realtime.NewMemoryBus()
+	tokens, err := user.NewTokens(queries, cfg.JWTSecret)
+	if err != nil {
+		return err
+	}
 	handler := httpapi.Router(httpapi.Deps{
 		Log:            log,
 		AllowedOrigins: cfg.AllowedOrigins,
@@ -46,8 +51,10 @@ func run() error {
 		Bids:           bid.NewService(pool),
 		Bus:            bus,
 		SSE:            realtime.NewSSE(bus, realtime.NewSource(queries), log),
+		Users:          user.NewService(queries),
+		Tokens:         tokens,
+		Production:     cfg.Env == "prod",
 		PprofEnabled:   cfg.PprofEnabled,
-		DebugUserID:    cfg.DebugUserID,
 	})
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
