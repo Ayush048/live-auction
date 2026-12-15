@@ -54,6 +54,11 @@ type Result struct {
 	// changed nothing and must not be broadcast again.
 	Event realtime.BidPlacedPayload
 
+	// PreviousWinnerID held the lead before this bid, if anyone did. They are the one
+	// who gets a targeted outbid notice.
+	PreviousWinnerID   *uuid.UUID
+	PreviousPriceCents int64
+
 	Extended bool
 	Replayed bool
 }
@@ -75,7 +80,7 @@ func NewService(pool *pgxpool.Pool) *Service {
 // database work only: no network calls, no sleeps, no event publishing. Callers publish
 // the resulting events *after* this returns, because a broadcast from inside the
 // transaction would announce a bid that a rollback then erases.
-func (s *Service) PlaceBid(ctx context.Context, p Params) (Result, error) {
+func (s *Service) Place(ctx context.Context, p Params) (Result, error) {
 	if p.IdempotencyKey == "" {
 		return Result{}, ErrMissingIdempotency
 	}
@@ -185,5 +190,60 @@ func (s *Service) PlaceBid(ctx context.Context, p Params) (Result, error) {
 		return Result{}, fmt.Errorf("commit bid: %w", err)
 	}
 
-	return Result{Bid: placed, Auction: updated, Seq: seq, Event: event, Extended: extended}, nil
+	return Result{
+		Bid:                placed,
+		Auction:            updated,
+		Seq:                seq,
+		Event:              event,
+		PreviousWinnerID:   current.CurrentWinnerID,
+		PreviousPriceCents: current.CurrentPriceCents,
+		Extended:           extended,
+	}, nil
+}
+
+// PlaceBid adapts the service to realtime.BidPlacer so the WebSocket can place bids
+// without realtime importing this package, which would be an import cycle.
+//
+// Domain errors are wrapped with a client-facing code here, where the sentinels are
+// defined, rather than being re-derived by each transport.
+func (s *Service) PlaceBid(ctx context.Context, req realtime.BidRequest) (realtime.BidOutcome, error) {
+	result, err := s.Place(ctx, Params{
+		AuctionID:      req.AuctionID,
+		BidderID:       req.BidderID,
+		BidderName:     req.BidderName,
+		AmountCents:    req.AmountCents,
+		IdempotencyKey: req.IdempotencyKey,
+	})
+	if err != nil {
+		return realtime.BidOutcome{}, codeFor(err)
+	}
+
+	return realtime.BidOutcome{
+		Seq:                result.Seq,
+		BidderID:           req.BidderID,
+		Event:              result.Event,
+		Replayed:           result.Replayed,
+		PreviousWinnerID:   result.PreviousWinnerID,
+		PreviousPriceCents: result.PreviousPriceCents,
+	}, nil
+}
+
+// codeFor maps a domain error to the code clients branch on.
+func codeFor(err error) error {
+	switch {
+	case errors.Is(err, auction.ErrNotFound):
+		return realtime.CodedError{Code: realtime.ErrCodeNotFound, Message: "Auction not found.", Err: err}
+	case errors.Is(err, auction.ErrNotLive):
+		return realtime.CodedError{Code: realtime.ErrCodeAuctionClosed, Message: "This auction is not accepting bids.", Err: err}
+	case errors.Is(err, auction.ErrEnded):
+		return realtime.CodedError{Code: realtime.ErrCodeAuctionClosed, Message: "This auction has ended.", Err: err}
+	case errors.Is(err, ErrTooLow):
+		return realtime.CodedError{Code: realtime.ErrCodeBidTooLow, Message: "Your bid is below the minimum next bid.", Err: err}
+	case errors.Is(err, ErrSelfBid):
+		return realtime.CodedError{Code: realtime.ErrCodeSelfBid, Message: "You cannot bid on your own auction.", Err: err}
+	case errors.Is(err, ErrMissingIdempotency):
+		return realtime.CodedError{Code: realtime.ErrCodeInvalidMessage, Message: "Missing idempotency key.", Err: err}
+	default:
+		return err
+	}
 }

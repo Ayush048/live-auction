@@ -203,6 +203,28 @@ func (h *handlers) me(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// wsTicket mints a short-lived, single-use credential for the WebSocket upgrade.
+//
+// The browser WebSocket constructor cannot set an Authorization header, so the access
+// token cannot travel on the upgrade request. A ticket in the query string can, and is
+// worthless 30 seconds later.
+func (h *handlers) wsTicket(w http.ResponseWriter, r *http.Request) {
+	caller, ok := userFrom(r.Context())
+	if !ok {
+		unauthorized(w, r, h.log)
+		return
+	}
+	ticket, expiresAt, err := h.ws.IssueTicket(caller.ID, caller.DisplayName)
+	if err != nil {
+		writeError(w, r, h.log, err)
+		return
+	}
+	writeJSON(w, h.log, http.StatusOK, map[string]any{
+		"ticket":    ticket,
+		"expiresAt": expiresAt,
+	})
+}
+
 func clientIP(r *http.Request) string {
 	// chi's RealIP middleware has already normalised this.
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {

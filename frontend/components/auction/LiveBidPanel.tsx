@@ -1,30 +1,29 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BidFeed } from "@/components/auction/BidFeed";
 import { BidForm } from "@/components/auction/BidForm";
+import { ConnectionStatus } from "@/components/auction/ConnectionStatus";
 import { CountdownTimer } from "@/components/auction/CountdownTimer";
 import { PriceDisplay } from "@/components/auction/PriceDisplay";
 import { StatusBadge } from "@/components/auction/StatusBadge";
 import { EdgeLitPanel } from "@/components/fx/EdgeLitPanel";
 import { HudCorners } from "@/components/fx/HudCorners";
 import { auctionKeys, getAuction, type AuctionSnapshot } from "@/lib/api/auctions";
+import { useAuth } from "@/lib/auth/store";
 import { formatCents } from "@/lib/format";
-import { useAuctionStream } from "@/lib/realtime/useAuctionStream";
+import { useAuctionRealtime } from "@/lib/realtime/useAuctionRealtime";
+import { useConnectionStatus } from "@/lib/realtime/useAuctionRealtime";
 import { syncServerTime } from "@/lib/time/clock";
+import type { OutbidPayload } from "@/lib/types/protocol";
 
 type Props = {
   auctionId: string;
   initialData: AuctionSnapshot;
 };
 
-/**
- * The only client component on the auction page, and the only part that changes.
- *
- * Phase 4 moves bidding onto the WebSocket and adds presence and connection status; the
- * surrounding page stays server-rendered throughout.
- */
 export function LiveBidPanel({ auctionId, initialData }: Props) {
   const { data } = useQuery({
     queryKey: auctionKeys.detail(auctionId),
@@ -32,19 +31,45 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
     initialData,
   });
 
-  // Replaces the polling that Phase 1 used. Events patch the cache above directly.
-  useAuctionStream(auctionId, initialData.seq, data.auction.status === "live");
+  const authenticated = useAuth((state) => state.status === "authenticated");
+  const connection = useConnectionStatus();
+  const [outbid, setOutbid] = useState<OutbidPayload | null>(null);
+  const [shake, setShake] = useState(0);
+  const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const live = data.auction.status === "live";
+  const closed = data.auction.status.startsWith("ended") || data.auction.status === "cancelled";
+
+  const handleOutbid = useCallback((payload: OutbidPayload) => {
+    setOutbid(payload);
+    // Bumping a counter restarts the CSS animation without any state to reset.
+    setShake((count) => count + 1);
+  }, []);
+
+  useAuctionRealtime({ auctionId, initialSeq: initialData.seq, enabled: live, onOutbid: handleOutbid });
+
+  useEffect(() => {
+    if (!outbid) return;
+    dismissTimer.current = setTimeout(() => setOutbid(null), 8_000);
+    return () => {
+      if (dismissTimer.current) clearTimeout(dismissTimer.current);
+    };
+  }, [outbid]);
 
   syncServerTime(data.serverTime);
   const initialNow = Date.parse(data.serverTime);
-  const { auction, recentBids } = data;
+  const { auction, recentBids, viewers } = data;
 
-  const live = auction.status === "live";
-  const closed = auction.status.startsWith("ended") || auction.status === "cancelled";
+  // A dropped connection means the price on screen may be stale, so the panel is
+  // visibly de-emphasised rather than quietly lying.
+  const stale = authenticated && live && (connection === "reconnecting" || connection === "offline");
 
   return (
     <div className="space-y-5">
-      <EdgeLitPanel glow={live ? "strong" : "none"} className="relative p-6 sm:p-7">
+      <EdgeLitPanel
+        glow={live ? "strong" : "none"}
+        className={`relative p-6 transition-opacity duration-300 sm:p-7 ${stale ? "opacity-60" : ""}`}
+      >
         {live ? <HudCorners /> : null}
 
         <div className="mb-6 flex items-start justify-between gap-4">
@@ -55,11 +80,13 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
           <StatusBadge status={auction.status} />
         </div>
 
-        <PriceDisplay
-          valueCents={auction.currentPriceCents}
-          size="lg"
-          label={auction.bidCount === 0 ? "Starting price" : "Current bid"}
-        />
+        <div key={shake} className={shake > 0 ? "outbid-shake" : undefined}>
+          <PriceDisplay
+            valueCents={auction.currentPriceCents}
+            size="lg"
+            label={auction.bidCount === 0 ? "Starting price" : "Current bid"}
+          />
+        </div>
 
         <CountdownTimer
           endsAt={auction.endsAt}
@@ -68,6 +95,19 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
           size="lg"
           className="mt-6"
         />
+
+        {outbid ? (
+          <p
+            role="status"
+            className="mt-5 flex items-start gap-2 rounded-xl border border-down/40 bg-bg-raised px-4 py-3 text-sm text-down"
+          >
+            <span aria-hidden="true">▲</span>
+            <span>
+              You were outbid. Your {formatCents(outbid.yourBidCents)} was beaten by{" "}
+              {formatCents(outbid.currentPriceCents)}.
+            </span>
+          </p>
+        ) : null}
 
         <div className="mt-7">
           <BidForm
@@ -85,7 +125,7 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
           />
         </div>
 
-        <dl className="mt-7 grid grid-cols-2 gap-4 border-t border-border pt-5 text-sm">
+        <dl className="mt-7 grid grid-cols-3 gap-4 border-t border-border pt-5 text-sm">
           <div>
             <dt className="text-text-muted">Bids</dt>
             <dd className="font-mono tabular-nums">{auction.bidCount}</dd>
@@ -94,7 +134,15 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
             <dt className="text-text-muted">Increment</dt>
             <dd className="font-mono tabular-nums">{formatCents(auction.minIncrementCents)}</dd>
           </div>
+          <div>
+            <dt className="text-text-muted">Watching</dt>
+            <dd className="font-mono tabular-nums">{viewers > 0 ? viewers : "—"}</dd>
+          </div>
         </dl>
+
+        <div className="mt-4 flex justify-end">
+          <ConnectionStatus enabled={authenticated && live} />
+        </div>
       </EdgeLitPanel>
 
       <EdgeLitPanel className="overflow-hidden">

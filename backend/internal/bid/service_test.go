@@ -122,7 +122,7 @@ func newFixture(t *testing.T, bidderCount int, opts ...auctionOpt) *fixture {
 
 func (f *fixture) place(t *testing.T, bidder gen.User, amount int64) (bid.Result, error) {
 	t.Helper()
-	return f.svc.PlaceBid(context.Background(), bid.Params{
+	return f.svc.Place(context.Background(), bid.Params{
 		AuctionID:      f.auction.ID,
 		BidderID:       bidder.ID,
 		BidderName:     bidder.DisplayName,
@@ -266,7 +266,7 @@ func TestPlaceBid_IdempotentConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			result, err := f.svc.PlaceBid(context.Background(), bid.Params{
+			result, err := f.svc.Place(context.Background(), bid.Params{
 				AuctionID:      f.auction.ID,
 				BidderID:       f.bidders[0].ID,
 				BidderName:     f.bidders[0].DisplayName,
@@ -353,7 +353,7 @@ func TestPlaceBid_Validation(t *testing.T) {
 
 	t.Run("unknown auction", func(t *testing.T) {
 		f := newFixture(t, 1)
-		_, err := f.svc.PlaceBid(context.Background(), bid.Params{
+		_, err := f.svc.Place(context.Background(), bid.Params{
 			AuctionID:      uuid.New(),
 			BidderID:       f.bidders[0].ID,
 			AmountCents:    50_000_00,
@@ -366,7 +366,7 @@ func TestPlaceBid_Validation(t *testing.T) {
 
 	t.Run("missing idempotency key", func(t *testing.T) {
 		f := newFixture(t, 1)
-		_, err := f.svc.PlaceBid(context.Background(), bid.Params{
+		_, err := f.svc.Place(context.Background(), bid.Params{
 			AuctionID:   f.auction.ID,
 			BidderID:    f.bidders[0].ID,
 			AmountCents: 50_000_00,

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { AuctionCard } from "@/components/auction/AuctionCard";
 import { auctionKeys, listAuctions, type ListAuctionsResponse } from "@/lib/api/auctions";
-import { useAuctionsStream } from "@/lib/realtime/useAuctionsStream";
+import { useAuctionsRealtime } from "@/lib/realtime/useAuctionRealtime";
 import { syncServerTime } from "@/lib/time/clock";
 
 type Props = {
@@ -26,7 +26,7 @@ export function AuctionGrid({ initialData, status }: Props) {
   });
 
   // Only live auctions can change, so only they are worth streaming.
-  useAuctionsStream(
+  useAuctionsRealtime(
     data.auctions.filter((auction) => auction.status === "live").map((auction) => auction.id),
     status,
   );

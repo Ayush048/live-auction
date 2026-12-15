@@ -33,12 +33,13 @@ type handlers struct {
 	log        *slog.Logger
 	queries    *gen.Queries
 	bids       *bid.Service
-	bus        realtime.Bus
+	publisher  *realtime.Publisher
 	sse        *realtime.SSE
 	users      *user.Service
 	tokens     *user.Tokens
 	loginLimit *rateLimiter
 	bidLimit   *rateLimiter
+	ws         *realtime.Server
 	production bool
 }
 
@@ -321,7 +322,7 @@ func (h *handlers) placeBid(w http.ResponseWriter, r *http.Request) {
 
 	// The display name comes from the token, so no extra query runs while the auction
 	// row lock is held.
-	result, err := h.bids.PlaceBid(r.Context(), bid.Params{
+	result, err := h.bids.Place(r.Context(), bid.Params{
 		AuctionID:      auctionID,
 		BidderID:       bidder.ID,
 		BidderName:     bidder.DisplayName,
@@ -339,12 +340,13 @@ func (h *handlers) placeBid(w http.ResponseWriter, r *http.Request) {
 	//
 	// A replay wrote nothing, so there is nothing to announce.
 	if !result.Replayed {
-		h.bus.Publish(r.Context(), realtime.Event{
-			AuctionID: auctionID.String(),
-			Seq:       result.Seq,
-			Type:      realtime.ServerBidPlaced,
-			Payload:   result.Event,
-		})
+		h.publisher.Bid(r.Context(), auctionID.String(), realtime.BidOutcome{
+			Seq:                result.Seq,
+			BidderID:           bidder.ID,
+			Event:              result.Event,
+			PreviousWinnerID:   result.PreviousWinnerID,
+			PreviousPriceCents: result.PreviousPriceCents,
+		}, nil)
 	}
 
 	writeJSON(w, h.log, http.StatusCreated, placeBidResponse{

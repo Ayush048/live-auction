@@ -9,6 +9,7 @@ import { auctionKeys, placeBid } from "@/lib/api/auctions";
 import { ApiError } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth/store";
 import { formatCents } from "@/lib/format";
+import { socketManager } from "@/lib/realtime/socket-manager";
 import type { ErrorPayload } from "@/lib/types/protocol";
 
 type Props = {
@@ -39,8 +40,20 @@ export function BidForm({ auctionId, minNextBidCents, incrementCents, disabled, 
   const amount = typed !== null && Number(typed) * 100 >= minNextBidCents ? typed : String(minNextBidCents / 100);
 
   const mutation = useMutation({
-    mutationFn: (amountCents: number) => placeBid(auctionId, amountCents, crypto.randomUUID()),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: auctionKeys.detail(auctionId) }),
+    mutationFn: async (amountCents: number) => {
+      const idempotencyKey = crypto.randomUUID();
+
+      // Over the socket when one is open: the confirmation arrives on the same channel
+      // as everyone else's updates, so there is nothing to reconcile afterwards. REST
+      // stays as the fallback, and is what anonymous and reconnecting clients use.
+      if (socketManager.getStatus() === "connected") {
+        socketManager.send({ type: "place_bid", payload: { auctionId, amountCents, idempotencyKey } });
+        return;
+      }
+
+      await placeBid(auctionId, amountCents, idempotencyKey);
+      await queryClient.invalidateQueries({ queryKey: auctionKeys.detail(auctionId) });
+    },
   });
 
   if (disabled) {
@@ -102,9 +115,6 @@ export function BidForm({ auctionId, minNextBidCents, incrementCents, disabled, 
         </p>
       ) : null}
 
-      {mutation.isSuccess && mutation.data.replayed ? (
-        <p className="mt-3 text-sm text-text-muted">That bid was already recorded.</p>
-      ) : null}
     </form>
   );
 }

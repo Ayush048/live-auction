@@ -25,10 +25,11 @@ type Deps struct {
 	Ping           func(context.Context) error
 	Queries        *gen.Queries
 	Bids           *bid.Service
-	Bus            realtime.Bus
+	Publisher      *realtime.Publisher
 	SSE            *realtime.SSE
 	Users          *user.Service
 	Tokens         *user.Tokens
+	WS             *realtime.Server
 
 	// Production tightens cookie flags for a cross-site frontend.
 	Production bool
@@ -44,10 +45,11 @@ func Router(d Deps) http.Handler {
 		log:        log,
 		queries:    d.Queries,
 		bids:       d.Bids,
-		bus:        d.Bus,
+		publisher:  d.Publisher,
 		sse:        d.SSE,
 		users:      d.Users,
 		tokens:     d.Tokens,
+		ws:         d.WS,
 		loginLimit: newRateLimiter(10, time.Minute),
 		bidLimit:   newRateLimiter(5, 10*time.Second),
 		production: d.Production,
@@ -107,6 +109,8 @@ func Router(d Deps) http.Handler {
 	})
 
 	r.With(h.requireAuth).Get("/api/me", h.me)
+	r.With(h.requireAuth).Post("/ws/ticket", h.wsTicket)
+	r.Get("/ws", h.ws.Handle)
 
 	r.Route("/api/auctions", func(api chi.Router) {
 		// Reading is public; a signed-in visitor is attached when a token is present so

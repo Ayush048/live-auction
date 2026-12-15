@@ -43,14 +43,26 @@ func run() error {
 	if err != nil {
 		return err
 	}
+
+	source := realtime.NewSource(queries)
+	bids := bid.NewService(pool)
+
+	hub := realtime.NewHub(log)
+	publisher := realtime.NewPublisher(hub, bus)
+	hubDone := make(chan struct{})
+	go func() {
+		defer close(hubDone)
+		hub.Run(ctx)
+	}()
 	handler := httpapi.Router(httpapi.Deps{
 		Log:            log,
 		AllowedOrigins: cfg.AllowedOrigins,
 		Ping:           pool.Ping,
 		Queries:        queries,
-		Bids:           bid.NewService(pool),
-		Bus:            bus,
-		SSE:            realtime.NewSSE(bus, realtime.NewSource(queries), log),
+		Bids:           bids,
+		Publisher:      publisher,
+		SSE:            realtime.NewSSE(bus, source, log),
+		WS:             realtime.NewServer(hub, source, bids, publisher, realtime.NewTickets(), cfg.AllowedOrigins, log),
 		Users:          user.NewService(queries),
 		Tokens:         tokens,
 		Production:     cfg.Env == "prod",
@@ -75,6 +87,11 @@ func run() error {
 		return fmt.Errorf("stop HTTP: %w", err)
 	}
 	log.Info("HTTP stopped")
+
+	// The hub closes every socket when ctx is cancelled; wait for it so shutdown does
+	// not race the clients still being torn down.
+	<-hubDone
+	log.Info("hub stopped")
 	return nil
 }
 

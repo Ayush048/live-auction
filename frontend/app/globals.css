@@ -87,6 +87,15 @@ code, .font-mono { font-variant-numeric: tabular-nums; }
   animation: price-flash 600ms ease-out;
 }
 
+/* Being outbid shakes the price. Transform only, and short enough to read as a nudge
+   rather than an error state. */
+@keyframes outbid-shake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-2px); }
+  60%      { transform: translateX(2px); }
+}
+.outbid-shake { animation: outbid-shake 120ms ease-in-out 2; }
+
 /* New bids slide in from above. Transform only. */
 @keyframes bid-row-in {
   from { opacity: 0; transform: translateY(-6px); }
@@ -131,8 +140,10 @@ code, .font-mono { font-variant-numeric: tabular-nums; }
   .countdown-urgent {
     animation: none;
   }
-  /* The flash carries information, so it stays — but nothing moves. */
-  .bid-row { animation: none; }
+  /* The flash and the colour change carry information, so they stay — but nothing
+     moves. */
+  .bid-row,
+  .outbid-shake { animation: none; }
   .price-flash { animation-duration: 400ms; }
   *, *::before, *::after {
     transition-duration: .01ms !important;

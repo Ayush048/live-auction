@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { apiFetch } from "@/lib/api/client";
 import { registerRefresher, setAccessToken } from "@/lib/auth/token";
+import { socketManager } from "@/lib/realtime/socket-manager";
 
 export interface Account {
   id: string;
@@ -37,6 +38,8 @@ export const useAuth = create<AuthState>((set) => {
 
   const clear = () => {
     setAccessToken(null);
+    // The socket authenticates as a specific user, so it must not outlive the session.
+    socketManager.stop();
     set({ user: null, status: "anonymous" });
   };
 
