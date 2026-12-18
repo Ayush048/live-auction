@@ -1,4 +1,7 @@
+"use client";
+
 import Image from "next/image";
+import { useState } from "react";
 
 type Props = {
   src?: string;
@@ -9,19 +12,9 @@ type Props = {
   className?: string;
 };
 
-/**
- * An item photo, or a placeholder when the listing has none.
- *
- * Listings are not required to carry an image, and rendering nothing leaves an empty
- * panel that reads as a broken or still-loading image rather than a deliberate absence.
- */
-export function ItemImage({ src, alt, sizes, priority, className = "" }: Props) {
-  if (src) {
-    return <Image src={src} alt={alt} fill sizes={sizes} priority={priority} className={className} />;
-  }
-
+function Placeholder({ label }: { label: string }) {
   return (
-    <div className="absolute inset-0 grid place-items-center bg-bg-raised" role="img" aria-label="No photo provided">
+    <div className="absolute inset-0 grid place-items-center bg-bg-raised" role="img" aria-label={label}>
       <div className="flex flex-col items-center gap-2 text-text-muted">
         <svg
           aria-hidden="true"
@@ -36,8 +29,44 @@ export function ItemImage({ src, alt, sizes, priority, className = "" }: Props) 
           <path d="m3 16 4.5-4.5a2 2 0 0 1 2.8 0L15 16" />
           <path d="m14 14 2-2a2 2 0 0 1 2.8 0L21 14.2" />
         </svg>
-        <span className="text-xs tracking-[0.06em] uppercase">No photo</span>
+        <span className="text-xs tracking-[0.06em] uppercase">{label}</span>
       </div>
     </div>
+  );
+}
+
+/**
+ * An item photo, or a placeholder when the listing has none or the link is broken.
+ *
+ * Rendered unoptimized so the browser fetches the image directly. Routing seller
+ * supplied URLs through Next's optimizer would mean our server fetching arbitrary
+ * hosts, which costs bandwidth and is a request-forgery surface; it would also require
+ * every host to be configured up front, which is unworkable when sellers paste links
+ * from anywhere.
+ *
+ * The trade is no automatic resizing or format conversion. Phase 7's upload support is
+ * what makes optimization possible again, because the images would then be ours.
+ */
+export function ItemImage({ src, alt, sizes, priority, className = "" }: Props) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src) return <Placeholder label="No photo" />;
+
+  return (
+    <>
+      {failed ? <Placeholder label="Photo unavailable" /> : null}
+      <Image
+        src={src}
+        alt={alt}
+        fill
+        sizes={sizes}
+        priority={priority}
+        unoptimized
+        // A link can be valid and still not load: wrong URL, removed file, or a host
+        // that blocks hotlinking. Showing the placeholder beats a broken-image icon.
+        onError={() => setFailed(true)}
+        className={`${className} ${failed ? "opacity-0" : ""}`}
+      />
+    </>
   );
 }

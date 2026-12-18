@@ -9,7 +9,7 @@ import { createAuction } from "@/lib/api/auctions";
 import { ApiError } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth/store";
 import { formatCents } from "@/lib/format";
-import { ALLOWED_IMAGE_HOSTS, checkImageUrl } from "@/lib/images";
+import { checkImageUrl } from "@/lib/images";
 import { useServerNow } from "@/lib/time/clock";
 import type { ErrorPayload } from "@/lib/types/protocol";
 
@@ -72,8 +72,7 @@ export function CreateAuctionForm() {
   }
   if (new Date(endsAt).getTime() <= new Date(startsAt).getTime()) problems.push("End time must be after the start.");
   if (imageCheck.state === "invalid") problems.push("Image URL is not a valid address.");
-  if (imageCheck.state === "not-https") problems.push("Image URL must use https.");
-  if (imageCheck.state === "host-not-allowed") problems.push(`Images from ${imageCheck.host} cannot be displayed.`);
+  if (imageCheck.state === "not-https") problems.push("Image URL must start with https://");
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -145,8 +144,8 @@ export function CreateAuctionForm() {
               className={field}
             />
             <p className="mt-1.5 text-xs text-text-muted">
-              Uploads are not supported yet. Link an image from {ALLOWED_IMAGE_HOSTS.slice(0, 3).join(", ")} or{" "}
-              {ALLOWED_IMAGE_HOSTS.length - 3} other allowed hosts.
+              Uploads are not supported yet, so paste a direct link to an image. Any https address works; check
+              the preview, as some sites block hotlinking.
             </p>
           </div>
 

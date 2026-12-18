@@ -1,29 +1,20 @@
-/**
- * Hosts whose images may be rendered.
- *
- * Listings carry a URL rather than an upload, and `next/image` proxies and optimises
- * whatever it is given — so an open allow-list would let any seller point the server at
- * an arbitrary host and spend our bandwidth on it. Keeping this short is the cheap
- * mitigation until Phase 7 replaces URLs with real uploads.
- *
- * Must stay in step with `images.remotePatterns` in next.config.ts.
- */
-export const ALLOWED_IMAGE_HOSTS = [
-  "images.unsplash.com",
-  "images.pexels.com",
-  "i.imgur.com",
-  "res.cloudinary.com",
-  "raw.githubusercontent.com",
-] as const;
-
 export type ImageUrlCheck =
   | { state: "empty" }
   | { state: "ok" }
   | { state: "invalid" }
-  | { state: "not-https" }
-  | { state: "host-not-allowed"; host: string };
+  | { state: "not-https" };
 
-/** Validates a listing image URL against what the renderer will actually accept. */
+/**
+ * Validates a listing image URL.
+ *
+ * Only the scheme is enforced. There is no host allow-list because these images are
+ * rendered unoptimized, which means the browser fetches them directly rather than our
+ * server proxying them — so an arbitrary host costs us nothing and risks nothing.
+ * Requiring https keeps mixed-content warnings out of a page served over TLS.
+ *
+ * A URL that passes here can still fail to load: the host may block hotlinking, or the
+ * link may simply be wrong. ItemImage falls back to the placeholder when that happens.
+ */
 export function checkImageUrl(raw: string): ImageUrlCheck {
   const trimmed = raw.trim();
   if (trimmed === "") return { state: "empty" };
@@ -36,8 +27,5 @@ export function checkImageUrl(raw: string): ImageUrlCheck {
   }
 
   if (parsed.protocol !== "https:") return { state: "not-https" };
-  if (!ALLOWED_IMAGE_HOSTS.includes(parsed.hostname as (typeof ALLOWED_IMAGE_HOSTS)[number])) {
-    return { state: "host-not-allowed", host: parsed.hostname };
-  }
   return { state: "ok" };
 }
