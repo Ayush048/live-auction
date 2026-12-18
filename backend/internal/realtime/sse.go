@@ -36,21 +36,50 @@ type SSE struct {
 	bus    Bus
 	source *Source
 	log    *slog.Logger
+	limits *streamLimiter
 }
 
 // NewSSE builds the broker.
 func NewSSE(bus Bus, source *Source, log *slog.Logger) *SSE {
-	return &SSE{bus: bus, source: source, log: log}
+	return &SSE{bus: bus, source: source, log: log, limits: newStreamLimiter(maxSSETotal, maxSSEPerIP)}
 }
+
+// admit reserves a connection slot, writing the refusal itself when there is none.
+// The returned release function must be deferred by the caller.
+func (s *SSE) admit(w http.ResponseWriter, r *http.Request, clientIP string) (func(), bool) {
+	switch s.limits.acquire(clientIP) {
+	case refusedTotal:
+		// Capacity, not the client's fault: 503 with Retry-After is the honest answer.
+		s.log.WarnContext(r.Context(), "sse capacity reached", "limit", maxSSETotal)
+		w.Header().Set("Retry-After", "30")
+		http.Error(w, "stream capacity reached, retry shortly", http.StatusServiceUnavailable)
+		return nil, false
+	case refusedPerIP:
+		s.log.WarnContext(r.Context(), "sse per-client limit reached", "ip", clientIP, "limit", maxSSEPerIP)
+		w.Header().Set("Retry-After", "10")
+		http.Error(w, "too many open streams from this client", http.StatusTooManyRequests)
+		return nil, false
+	}
+	return func() { s.limits.release(clientIP) }, true
+}
+
+// Load reports current stream occupancy.
+func (s *SSE) Load() (total, clients int) { return s.limits.stats() }
 
 // ServeAuction streams one auction: a snapshot (or a replay of what was missed),
 // followed by live events.
-func (s *SSE) ServeAuction(w http.ResponseWriter, r *http.Request, auctionID uuid.UUID) {
+func (s *SSE) ServeAuction(w http.ResponseWriter, r *http.Request, auctionID uuid.UUID, clientIP string) {
 	flush, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+
+	release, ok := s.admit(w, r, clientIP)
+	if !ok {
+		return
+	}
+	defer release()
 
 	// Subscribe *before* reading the snapshot. Done the other way round, a bid that
 	// commits between the read and the subscribe is never delivered and the client sits
@@ -92,12 +121,18 @@ func (s *SSE) ServeAuction(w http.ResponseWriter, r *http.Request, auctionID uui
 // browser's six-per-origin limit on HTTP/1.1, so they share one stream. There is no
 // snapshot here: the page was server-rendered with current state, and a reconnecting
 // client refetches the list rather than replaying a dozen event logs.
-func (s *SSE) ServeAuctions(w http.ResponseWriter, r *http.Request, auctionIDs []uuid.UUID) {
+func (s *SSE) ServeAuctions(w http.ResponseWriter, r *http.Request, auctionIDs []uuid.UUID, clientIP string) {
 	flush, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+
+	release, ok := s.admit(w, r, clientIP)
+	if !ok {
+		return
+	}
+	defer release()
 
 	ids := make([]string, 0, len(auctionIDs))
 	for _, id := range auctionIDs {

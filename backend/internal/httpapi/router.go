@@ -56,8 +56,14 @@ func Router(d Deps) http.Handler {
 		tokens:     d.Tokens,
 		ws:         d.WS,
 		loginLimit: newRateLimiter(10, time.Minute),
-		bidLimit:   newRateLimiter(5, 10*time.Second),
-		production: d.Production,
+		// Per IP: creating accounts is rare, and unlimited sign-ups defeat every
+		// per-user limit downstream.
+		registerLimit: newRateLimiter(5, 15*time.Minute),
+		bidLimit:      newRateLimiter(5, 10*time.Second),
+		// Per seller: enough to list a collection in one sitting, not enough to
+		// generate a catalogue.
+		listingLimit: newRateLimiter(20, time.Hour),
+		production:   d.Production,
 	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP)

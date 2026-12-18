@@ -90,6 +90,13 @@ func (h *handlers) writeSession(w http.ResponseWriter, r *http.Request, acct acc
 }
 
 func (h *handlers) register(w http.ResponseWriter, r *http.Request) {
+	// Unlimited sign-ups are a way around every per-user limit in the system,
+	// including the cap on concurrent sockets.
+	if allowed, retryAfter := h.registerLimit.allow(clientIP(r)); !allowed {
+		tooManyRequests(w, r, h.log, retryAfter)
+		return
+	}
+
 	var req registerRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		badRequest(w, r, h.log, "malformed request body")

@@ -31,18 +31,20 @@ const (
 )
 
 type handlers struct {
-	log        *slog.Logger
-	queries    *gen.Queries
-	bids       *bid.Service
-	publisher  *realtime.Publisher
-	closer     *lifecycle.Closer
-	sse        *realtime.SSE
-	users      *user.Service
-	tokens     *user.Tokens
-	loginLimit *rateLimiter
-	bidLimit   *rateLimiter
-	ws         *realtime.Server
-	production bool
+	log           *slog.Logger
+	queries       *gen.Queries
+	bids          *bid.Service
+	publisher     *realtime.Publisher
+	closer        *lifecycle.Closer
+	sse           *realtime.SSE
+	users         *user.Service
+	tokens        *user.Tokens
+	loginLimit    *rateLimiter
+	registerLimit *rateLimiter
+	bidLimit      *rateLimiter
+	listingLimit  *rateLimiter
+	ws            *realtime.Server
+	production    bool
 }
 
 // streamAuction serves the Server-Sent Event stream for one auction.
@@ -52,7 +54,7 @@ func (h *handlers) streamAuction(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, r, h.log, "malformed auction id")
 		return
 	}
-	h.sse.ServeAuction(w, r, id)
+	h.sse.ServeAuction(w, r, id, clientIP(r))
 }
 
 // streamAuctions serves one stream covering every auction on the catalogue page.
@@ -76,7 +78,7 @@ func (h *handlers) streamAuctions(w http.ResponseWriter, r *http.Request) {
 		}
 		ids = append(ids, id)
 	}
-	h.sse.ServeAuctions(w, r, ids)
+	h.sse.ServeAuctions(w, r, ids, clientIP(r))
 }
 
 func parseLimit(r *http.Request, fallback, max int) (int, error) {
@@ -234,6 +236,13 @@ func (h *handlers) createAuction(w http.ResponseWriter, r *http.Request) {
 	seller, ok := userFrom(r.Context())
 	if !ok {
 		unauthorized(w, r, h.log)
+		return
+	}
+
+	// Listing is a rare action for a real seller, so a tight limit costs them nothing
+	// and stops a script filling the catalogue with generated lots.
+	if allowed, retryAfter := h.listingLimit.allow(seller.ID.String()); !allowed {
+		tooManyRequests(w, r, h.log, retryAfter)
 		return
 	}
 
