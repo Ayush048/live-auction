@@ -1,0 +1,47 @@
+# Render Blueprint. Create the service from this file rather than clicking through the
+# dashboard, so the configuration is reviewable and reproducible.
+#
+# Two values are deliberately not set here and must be filled in once:
+#   DATABASE_URL     the pooled connection string from Neon
+#   ALLOWED_ORIGINS  the Vercel URL, which does not exist until the frontend deploys
+services:
+  - type: web
+    name: live-auction-api
+    runtime: docker
+    plan: free
+    # Closest free region to India; Render also offers oregon and frankfurt.
+    region: singapore
+
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+
+    # Deliberately /healthz and not /readyz: readiness reports the database, and a
+    # waking Neon instance would otherwise look like a failed deploy and get rolled
+    # back. The API is built to serve while the database is still coming up.
+    healthCheckPath: /healthz
+
+    envVars:
+      - key: APP_ENV
+        value: prod
+
+      - key: PORT
+        value: 8080
+
+      - key: LOG_LEVEL
+        value: info
+
+      # Profiling endpoints must never be public.
+      - key: PPROF_ENABLED
+        value: "false"
+
+      # Render generates this, so a real secret never passes through a terminal or
+      # a shell history. Rotating it logs everyone out, which is the intended effect.
+      - key: JWT_SECRET
+        generateValue: true
+
+      # sync: false means "ask me, do not read it from this file".
+      - key: DATABASE_URL
+        sync: false
+
+      - key: ALLOWED_ORIGINS
+        sync: false

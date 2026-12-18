@@ -3,6 +3,8 @@ import Link from "next/link";
 import { AuctionGrid } from "@/components/auction/AuctionGrid";
 import { listAuctions } from "@/lib/api/auctions";
 
+export const metadata = { title: "Auctions", description: "Live lots, updating as people bid." };
+
 export const dynamic = "force-dynamic";
 
 const filters = [

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -8,6 +9,33 @@ import { getAuction } from "@/lib/api/auctions";
 import { ApiError } from "@/lib/api/client";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Per-listing metadata, so a shared auction link previews as the item rather than as
+ * the site. Failure is not fatal: a missing auction still renders notFound below.
+ */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  try {
+    const snapshot = await getAuction(id);
+    return {
+      title: snapshot.auction.title,
+      description: snapshot.description || `Bidding now, listed by ${snapshot.sellerName}.`,
+      openGraph: {
+        // type and siteName are repeated from the layout on purpose: Next merges
+        // metadata shallowly, so defining openGraph here replaces the parent's
+        // entirely rather than extending it.
+        type: "website",
+        siteName: "Live Auction",
+        title: snapshot.auction.title,
+        description: snapshot.description || `Bidding now, listed by ${snapshot.sellerName}.`,
+        images: snapshot.imageUrl ? [{ url: snapshot.imageUrl }] : undefined,
+      },
+    };
+  } catch {
+    return { title: "Auction" };
+  }
+}
 
 /**
  * The snapshot is fetched on the server so the page is meaningful on first paint —

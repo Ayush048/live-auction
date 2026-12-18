@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { SellGate } from "@/components/sell/SellGate";
 
 export const metadata: Metadata = {
-  title: "Sell an item · Live Auction",
+  title: "Sell an item",
   description: "List something for auction.",
 };
 

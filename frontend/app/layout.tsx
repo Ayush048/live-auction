@@ -10,9 +10,26 @@ import "./globals.css";
 const sans = Geist({ subsets: ["latin"], variable: "--font-geist-sans" });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+const description = "Real-time auctions. Prices move the moment someone bids.";
+
 export const metadata: Metadata = {
-  title: "Live Auction",
-  description: "Real-time auctions. Watch the price move as people bid.",
+  metadataBase: new URL(siteUrl),
+  title: {
+    default: "Live Auction",
+    // Page titles read as "1960s Omega Seamaster · Live Auction".
+    template: "%s · Live Auction",
+  },
+  description,
+  openGraph: {
+    type: "website",
+    siteName: "Live Auction",
+    title: "Live Auction",
+    description,
+    url: siteUrl,
+  },
+  twitter: { card: "summary_large_image", title: "Live Auction", description },
+  robots: { index: true, follow: true },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

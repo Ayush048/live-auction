@@ -6,7 +6,12 @@ DATABASE_URL ?= postgres://liveauction:$(POSTGRES_PASSWORD)@localhost:5432/livea
 TEST_DATABASE_URL ?= postgres://liveauction:$(POSTGRES_PASSWORD)@localhost:5432/liveauction_test?sslmode=disable
 export
 
-.PHONY: up down db-setup migrate-up migrate-down migrate-test generate seed api api-test web test test-unit lint clean-testdata
+.PHONY: secret up down db-setup migrate-up migrate-down migrate-test generate seed api api-test web test test-unit lint clean-testdata
+
+# Generates a production JWT secret. Rotating it invalidates every existing
+# session, which is the point when you suspect one has leaked.
+secret:
+	@openssl rand -base64 48
 
 up:
 	docker compose up -d --wait
