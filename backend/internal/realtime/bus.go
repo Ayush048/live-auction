@@ -4,6 +4,9 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"liveauction/internal/metrics"
 )
 
 // Event is a domain change that subscribers care about.
@@ -15,6 +18,10 @@ type Event struct {
 	Seq       int64
 	Type      ServerMessageType
 	Payload   any
+
+	// PublishedAt is stamped when the event is created, so transports can report how
+	// long it took to reach a client rather than how long they took to write it.
+	PublishedAt time.Time
 }
 
 // Bus fans domain events out to connected clients.
@@ -62,6 +69,7 @@ func (b *MemoryBus) Publish(_ context.Context, event Event) {
 		case ch <- event:
 		default:
 			b.dropped.Add(1)
+			metrics.DroppedEventsTotal.Inc()
 		}
 	}
 }

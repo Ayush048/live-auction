@@ -5,6 +5,7 @@ import { useEffect } from "react";
 
 import { apiUrl } from "@/lib/api/client";
 import { applyToList } from "@/lib/realtime/apply";
+import { EventBuffer } from "@/lib/realtime/event-buffer";
 import { parseServerMessage } from "@/lib/types/protocol";
 
 /** Lifecycle events that can change a catalogue card. */
@@ -33,16 +34,24 @@ export function useAuctionsStream(auctionIds: string[], status?: string): void {
     url.searchParams.set("ids", key);
     const source = new EventSource(url);
 
+    // One cache update per animation frame rather than one per event.
+    const buffer = new EventBuffer((batch) => {
+      for (const message of batch) applyToList(queryClient, status, message);
+    });
+
     const onMessage = (raw: MessageEvent<string>) => {
       const message = parseServerMessage(raw.data);
       if (!message) return;
-      applyToList(queryClient, status, message);
+      buffer.push(message);
     };
 
     for (const name of SUBSCRIBED_EVENTS) {
       source.addEventListener(name, onMessage as EventListener);
     }
 
-    return () => source.close();
+    return () => {
+      source.close();
+      buffer.dispose();
+    };
   }, [key, status, queryClient]);
 }

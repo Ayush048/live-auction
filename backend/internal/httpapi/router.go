@@ -11,10 +11,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"liveauction/internal/bid"
 	"liveauction/internal/db/gen"
 	"liveauction/internal/lifecycle"
+	"liveauction/internal/metrics"
 	"liveauction/internal/realtime"
 	"liveauction/internal/user"
 )
@@ -63,8 +65,18 @@ func Router(d Deps) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			writer := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			// Returned so a user reporting a problem can quote something findable.
+			writer.Header().Set("X-Request-ID", middleware.GetReqID(r.Context()))
+
 			next.ServeHTTP(writer, r)
-			log.Info("request", "request_id", middleware.GetReqID(r.Context()), "method", r.Method, "path", r.URL.Path, "status", writer.Status(), "duration", time.Since(start))
+
+			elapsed := time.Since(start)
+			route := routeName(r)
+			metrics.HTTPRequests.WithLabelValues(route, statusClass(writer.Status())).Inc()
+			metrics.HTTPDuration.WithLabelValues(route).Observe(elapsed.Seconds())
+
+			log.InfoContext(r.Context(), "request",
+				"method", r.Method, "path", r.URL.Path, "status", writer.Status(), "duration", elapsed)
 		})
 	})
 	r.Use(middleware.Recoverer)
@@ -133,10 +145,38 @@ func Router(d Deps) http.Handler {
 	// One stream covering many auctions, for the catalogue.
 	r.Get("/api/stream/auctions", h.streamAuctions)
 
+	// Unauthenticated on purpose: this is scraped from inside the network, and the
+	// deployment keeps it off the public ingress.
+	r.Handle("/metrics", promhttp.Handler())
+
 	if d.PprofEnabled {
 		log.Warn("pprof endpoints enabled; do not run this way in production")
 		r.Mount("/debug", middleware.Profiler())
 	}
 
 	return r
+}
+
+// routeName returns the route template rather than the concrete path, so that metrics
+// do not explode into one series per auction id.
+func routeName(r *http.Request) string {
+	if ctx := chi.RouteContext(r.Context()); ctx != nil {
+		if pattern := ctx.RoutePattern(); pattern != "" {
+			return pattern
+		}
+	}
+	return "unmatched"
+}
+
+func statusClass(status int) string {
+	switch {
+	case status >= 500:
+		return "5xx"
+	case status >= 400:
+		return "4xx"
+	case status >= 300:
+		return "3xx"
+	default:
+		return "2xx"
+	}
 }

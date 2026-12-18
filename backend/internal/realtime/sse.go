@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"liveauction/internal/auction"
+	"liveauction/internal/metrics"
 )
 
 const (
@@ -58,6 +59,9 @@ func (s *SSE) ServeAuction(w http.ResponseWriter, r *http.Request, auctionID uui
 	events, unsubscribe := s.bus.Subscribe(auctionID.String())
 	defer unsubscribe()
 
+	metrics.SSEConnections.Inc()
+	defer metrics.SSEConnections.Dec()
+
 	snapshot, seq, err := s.source.Snapshot(r.Context(), auctionID)
 	if err != nil {
 		if errors.Is(err, auction.ErrNotFound) {
@@ -101,6 +105,9 @@ func (s *SSE) ServeAuctions(w http.ResponseWriter, r *http.Request, auctionIDs [
 	}
 	events, unsubscribe := s.bus.Subscribe(ids...)
 	defer unsubscribe()
+
+	metrics.SSEConnections.Inc()
+	defer metrics.SSEConnections.Dec()
 
 	writeSSEHeaders(w)
 	flush.Flush()
@@ -154,6 +161,9 @@ func (s *SSE) pump(ctx context.Context, w io.Writer, flush http.Flusher, events 
 				return
 			}
 			flush.Flush()
+			if !event.PublishedAt.IsZero() {
+				metrics.BroadcastLatency.WithLabelValues("sse").Observe(time.Since(event.PublishedAt).Seconds())
+			}
 		}
 	}
 }

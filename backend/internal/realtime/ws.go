@@ -10,6 +10,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+
+	"liveauction/internal/metrics"
 )
 
 // maxConnectionsPerUser bounds how many sockets one account may hold open. A handful of
@@ -152,6 +154,8 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {
 	case <-ctx.Done():
 		return
 	}
+	metrics.WSConnections.Inc()
+	defer metrics.WSConnections.Dec()
 	defer func() {
 		// Unregister on a fresh context: ctx is already cancelled by this point.
 		select {

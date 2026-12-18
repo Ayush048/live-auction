@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"time"
+
+	"liveauction/internal/metrics"
 )
 
 // Hub routes events to connected WebSocket clients.
@@ -139,8 +141,13 @@ func (h *Hub) deliver(state *hubState, clients map[*Client]struct{}, event Event
 		}
 	}
 
+	if !event.PublishedAt.IsZero() {
+		metrics.BroadcastLatency.WithLabelValues("websocket").Observe(time.Since(event.PublishedAt).Seconds())
+	}
+
 	for _, client := range slow {
 		h.dropped.Add(1)
+		metrics.DroppedClientsTotal.Inc()
 		h.log.Warn("dropping client that cannot keep up", "user_id", client.userID)
 		h.removeClient(state, client)
 		client.close()

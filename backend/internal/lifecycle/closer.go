@@ -19,6 +19,7 @@ import (
 
 	"liveauction/internal/auction"
 	"liveauction/internal/db/gen"
+	"liveauction/internal/metrics"
 	"liveauction/internal/realtime"
 )
 
@@ -152,6 +153,7 @@ func (c *Closer) Close(ctx context.Context, auctionID uuid.UUID) (Outcome, error
 	// Published after the commit, never inside it.
 	c.publisher.Lifecycle(ctx, auctionID.String(), seq, realtime.ServerEnded, payload)
 
+	metrics.AuctionsClosedTotal.WithLabelValues(string(status)).Inc()
 	c.log.InfoContext(ctx, "auction closed",
 		"auction_id", auctionID, "status", status, "final_price_cents", current.CurrentPriceCents)
 
@@ -254,6 +256,7 @@ func (c *Closer) start(ctx context.Context, auctionID uuid.UUID) (bool, error) {
 	}
 
 	c.publisher.Lifecycle(ctx, auctionID.String(), seq, realtime.ServerStarted, snapshot)
+	metrics.AuctionsStartedTotal.Inc()
 	c.log.InfoContext(ctx, "auction started", "auction_id", auctionID)
 	return true, nil
 }

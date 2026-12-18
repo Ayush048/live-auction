@@ -18,6 +18,7 @@ import (
 
 	"liveauction/internal/auction"
 	"liveauction/internal/db/gen"
+	"liveauction/internal/metrics"
 	"liveauction/internal/realtime"
 )
 
@@ -92,6 +93,9 @@ func (s *Service) Place(ctx context.Context, p Params) (Result, error) {
 	if p.AmountCents <= 0 {
 		return Result{}, ErrTooLow
 	}
+
+	started := time.Now()
+	defer func() { metrics.BidTxDuration.Observe(time.Since(started).Seconds()) }()
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -254,6 +258,7 @@ func (s *Service) PlaceBid(ctx context.Context, req realtime.BidRequest) (realti
 	if err != nil {
 		return realtime.BidOutcome{}, codeFor(err)
 	}
+	metrics.BidsTotal.WithLabelValues("accepted").Inc()
 
 	return result.Outcome(req.BidderID), nil
 }
@@ -278,6 +283,8 @@ func (r Result) Outcome(bidderID uuid.UUID) realtime.BidOutcome {
 
 // codeFor maps a domain error to the code clients branch on.
 func codeFor(err error) error {
+	metrics.BidsTotal.WithLabelValues(resultLabel(err)).Inc()
+
 	switch {
 	case errors.Is(err, auction.ErrNotFound):
 		return realtime.CodedError{Code: realtime.ErrCodeNotFound, Message: "Auction not found.", Err: err}
@@ -293,5 +300,25 @@ func codeFor(err error) error {
 		return realtime.CodedError{Code: realtime.ErrCodeInvalidMessage, Message: "Missing idempotency key.", Err: err}
 	default:
 		return err
+	}
+}
+
+// resultLabel classifies a bid outcome for metrics.
+func resultLabel(err error) string {
+	switch {
+	case err == nil:
+		return "accepted"
+	case errors.Is(err, ErrTooLow):
+		return "too_low"
+	case errors.Is(err, ErrSelfBid):
+		return "self_bid"
+	case errors.Is(err, auction.ErrNotLive), errors.Is(err, auction.ErrEnded):
+		return "closed"
+	case errors.Is(err, auction.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, ErrMissingIdempotency):
+		return "invalid"
+	default:
+		return "error"
 	}
 }

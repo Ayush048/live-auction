@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { useAuth } from "@/lib/auth/store";
 import { applyToDetail, applyToList } from "@/lib/realtime/apply";
+import { EventBuffer } from "@/lib/realtime/event-buffer";
 import { socketManager, type ConnectionStatus } from "@/lib/realtime/socket-manager";
 import { useAuctionStream } from "@/lib/realtime/useAuctionStream";
 import { useAuctionsStream } from "@/lib/realtime/useAuctionsStream";
@@ -31,14 +32,20 @@ export function useAuctionsRealtime(auctionIds: string[], status?: string): void
     if (!authenticated || key === "") return;
 
     socketManager.start();
+
+    // A dozen live cards can each emit several events a second. Coalescing them into
+    // one update per frame keeps the grid at 60fps under load.
+    const buffer = new EventBuffer((batch) => {
+      for (const message of batch) applyToList(queryClient, status, message);
+    });
+
     const unsubscribes = key
       .split(",")
-      .map((auctionId) =>
-        socketManager.subscribe(auctionId, 0, (message) => applyToList(queryClient, status, message)),
-      );
+      .map((auctionId) => socketManager.subscribe(auctionId, 0, (message) => buffer.push(message)));
 
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe();
+      buffer.dispose();
     };
   }, [key, authenticated, status, queryClient]);
 }

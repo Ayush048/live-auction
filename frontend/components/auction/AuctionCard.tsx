@@ -16,7 +16,12 @@ export function AuctionCard({ auction, initialNow }: Props) {
   const ended = auction.status.startsWith("ended") || auction.status === "cancelled";
 
   return (
-    <Link href={`/auctions/${auction.id}`} className="group rounded-2xl focus-ring">
+    // content-visibility lets the browser skip layout and paint for cards scrolled out
+    // of view. contain-intrinsic-size keeps the scrollbar from jumping as it does.
+    <Link
+      href={`/auctions/${auction.id}`}
+      className="group focus-ring rounded-2xl [content-visibility:auto] [contain-intrinsic-size:auto_420px]"
+    >
       <EdgeLitPanel
         glow={auction.status === "live" ? "subtle" : "none"}
         className={`h-full overflow-hidden transition-transform duration-200 group-hover:-translate-y-0.5 ${

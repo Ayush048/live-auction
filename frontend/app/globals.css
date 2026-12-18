@@ -14,7 +14,10 @@
   /* Text */
   --color-text-primary:   oklch(0.97 0.005 265);
   --color-text-secondary: oklch(0.72 0.015 265);
-  --color-text-muted:     oklch(0.55 0.018 265);
+  /* 0.62 rather than something dimmer: muted text is still real content (labels,
+     timestamps, empty states) and below this it drops under the 4.5:1 contrast
+     threshold against both bg-surface and bg-raised. */
+  --color-text-muted:     oklch(0.62 0.018 265);
 
   /* Accent — cyan. Interactive, live, "now". */
   --color-accent:        oklch(0.78 0.14 195);

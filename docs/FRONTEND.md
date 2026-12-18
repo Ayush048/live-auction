@@ -52,7 +52,8 @@ consistent across hues (a real problem with HSL when you have cyan and violet si
   /* Text */
   --color-text-primary:   oklch(0.97 0.005 265);
   --color-text-secondary: oklch(0.72 0.015 265);
-  --color-text-muted:     oklch(0.55 0.018 265);
+  /* Not dimmer than this: below ~0.62 it falls under 4.5:1 against bg-raised. */
+  --color-text-muted:     oklch(0.62 0.018 265);
 
   /* Accent — cyan. Interactive, live, "now". */
   --color-accent:        oklch(0.78 0.14 195);

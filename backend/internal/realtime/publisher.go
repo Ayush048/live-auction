@@ -1,6 +1,9 @@
 package realtime
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Publisher fans a committed change out to every transport.
 //
@@ -24,10 +27,11 @@ func NewPublisher(hub *Hub, bus Bus) *Publisher {
 // personalised copy carrying its idempotency key.
 func (p *Publisher) Bid(ctx context.Context, auctionID string, outcome BidOutcome, origin *Client) {
 	event := Event{
-		AuctionID: auctionID,
-		Seq:       outcome.Seq,
-		Type:      ServerBidPlaced,
-		Payload:   outcome.Event,
+		AuctionID:   auctionID,
+		Seq:         outcome.Seq,
+		Type:        ServerBidPlaced,
+		Payload:     outcome.Event,
+		PublishedAt: time.Now(),
 	}
 
 	p.hub.PublishExcept(ctx, event, origin)
@@ -37,10 +41,11 @@ func (p *Publisher) Bid(ctx context.Context, auctionID string, outcome BidOutcom
 	// clock move, including the bidder, so this one is not skipped.
 	if outcome.Extended {
 		extension := Event{
-			AuctionID: auctionID,
-			Seq:       outcome.ExtendedSeq,
-			Type:      ServerExtended,
-			Payload:   outcome.ExtensionEvent,
+			AuctionID:   auctionID,
+			Seq:         outcome.ExtendedSeq,
+			Type:        ServerExtended,
+			Payload:     outcome.ExtensionEvent,
+			PublishedAt: time.Now(),
 		}
 		p.hub.Publish(ctx, extension)
 		p.bus.Publish(ctx, extension)
@@ -66,7 +71,7 @@ func (p *Publisher) Bid(ctx context.Context, auctionID string, outcome BidOutcom
 //
 // Call it only after the transaction has committed.
 func (p *Publisher) Lifecycle(ctx context.Context, auctionID string, seq int64, kind ServerMessageType, payload any) {
-	event := Event{AuctionID: auctionID, Seq: seq, Type: kind, Payload: payload}
+	event := Event{AuctionID: auctionID, Seq: seq, Type: kind, Payload: payload, PublishedAt: time.Now()}
 	p.hub.Publish(ctx, event)
 	p.bus.Publish(ctx, event)
 }
