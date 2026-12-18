@@ -295,8 +295,10 @@ func (h *handlers) createAuction(w http.ResponseWriter, r *http.Request) {
 		},
 		ImageURL:    a.ImageURL,
 		Description: a.Description,
-		Seq:         a.Seq,
-		ServerTime:  time.Now().UTC(),
+		// Known from the token, so the response is complete without re-reading the row.
+		SellerName: seller.DisplayName,
+		Seq:        a.Seq,
+		ServerTime: time.Now().UTC(),
 	})
 }
 

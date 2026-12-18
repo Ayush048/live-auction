@@ -10,18 +10,18 @@ import type { AuctionSummary } from "@/lib/api/auctions";
 type Props = {
   auction: AuctionSummary;
   initialNow: number;
+  /** Renders the card without linking anywhere, for the sell form's preview. */
+  preview?: boolean;
 };
 
-export function AuctionCard({ auction, initialNow }: Props) {
+export function AuctionCard({ auction, initialNow, preview = false }: Props) {
   const ended = auction.status.startsWith("ended") || auction.status === "cancelled";
 
-  return (
-    // content-visibility lets the browser skip layout and paint for cards scrolled out
-    // of view. contain-intrinsic-size keeps the scrollbar from jumping as it does.
-    <Link
-      href={`/auctions/${auction.id}`}
-      className="group focus-ring rounded-2xl [content-visibility:auto] [contain-intrinsic-size:auto_420px]"
-    >
+  // content-visibility lets the browser skip layout and paint for cards scrolled out
+  // of view. contain-intrinsic-size keeps the scrollbar from jumping as it does.
+  const className = "group focus-ring rounded-2xl [content-visibility:auto] [contain-intrinsic-size:auto_420px]";
+
+  const card = (
       <EdgeLitPanel
         glow={auction.status === "live" ? "subtle" : "none"}
         className={`h-full overflow-hidden transition-transform duration-200 group-hover:-translate-y-0.5 ${
@@ -56,6 +56,17 @@ export function AuctionCard({ auction, initialNow }: Props) {
           </p>
         </div>
       </EdgeLitPanel>
+  );
+
+  // Defining a wrapper component inline would remount the whole subtree on every
+  // render, so the two cases are branched here instead.
+  if (preview) {
+    return <div className={className}>{card}</div>;
+  }
+
+  return (
+    <Link href={`/auctions/${auction.id}`} className={className}>
+      {card}
     </Link>
   );
 }

@@ -30,6 +30,10 @@ export function SiteHeader() {
           Auctions
         </Link>
 
+        <Link href="/sell" className="focus-ring text-sm text-text-secondary hover:text-text-primary">
+          Sell
+        </Link>
+
         <div className="ml-auto flex items-center gap-4 text-sm">
           {status === "loading" ? (
             <span className="text-text-muted">…</span>

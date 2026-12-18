@@ -56,6 +56,26 @@ export function getAuction(id: string) {
   return apiFetch<AuctionSnapshot>(`/api/auctions/${id}`, { cache: "no-store" });
 }
 
+export interface CreateAuctionInput {
+  title: string;
+  description: string;
+  imageUrl?: string;
+  startPriceCents: number;
+  minIncrementCents: number;
+  reservePriceCents?: number;
+  /** RFC3339. */
+  startsAt: string;
+  endsAt: string;
+}
+
+export function createAuction(input: CreateAuctionInput) {
+  return apiFetch<AuctionSnapshot>("/api/auctions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
 export function placeBid(auctionId: string, amountCents: number, idempotencyKey: string) {
   return apiFetch<PlaceBidResponse>(`/api/auctions/${auctionId}/bids`, {
     method: "POST",
