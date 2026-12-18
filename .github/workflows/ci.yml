@@ -11,6 +11,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A .gitignore only helps for files nobody adds deliberately. This catches a key
+  # pasted into source, which is the way secrets actually get committed.
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # gitleaks compares commits, so it needs more than the tip.
+          fetch-depth: 0
+
+      - name: Scan for committed secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fail if an env file was committed
+        run: |
+          tracked=$(git ls-files | grep -E '(^|/)\.env' | grep -v '\.example$' || true)
+          if [ -n "$tracked" ]; then
+            echo "These env files are tracked and must not be:"; echo "$tracked"; exit 1
+          fi
+          echo "no env files tracked"
+
   backend:
     runs-on: ubuntu-latest
 
