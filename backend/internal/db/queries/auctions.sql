@@ -57,6 +57,57 @@ SET current_price_cents = @amount_cents,
 WHERE id = @id
 RETURNING *;
 
+-- name: BumpAuctionSeq :exec
+-- Used when a bid also produces an extension event, which needs its own sequence
+-- number so clients can tell the two apart.
+UPDATE auctions SET seq = @seq WHERE id = @id;
+
+-- name: ListDueAuctionIDs :many
+-- Auctions whose end time has passed but which are still marked live.
+SELECT id FROM auctions
+WHERE status = 'live' AND ends_at <= now()
+ORDER BY ends_at
+LIMIT sqlc.arg('row_limit');
+
+-- name: ListStartingAuctionIDs :many
+SELECT id FROM auctions
+WHERE status = 'scheduled' AND starts_at <= now()
+ORDER BY starts_at
+LIMIT sqlc.arg('row_limit');
+
+-- name: ClaimAuctionForClose :one
+-- SKIP LOCKED is what makes this safe with several instances running: two workers
+-- never claim the same row, and neither waits on the other. Returning no row means
+-- somebody else got there first, or the auction is no longer due.
+SELECT * FROM auctions
+WHERE id = @id AND status = 'live' AND ends_at <= now()
+FOR UPDATE SKIP LOCKED;
+
+-- name: ClaimAuctionForStart :one
+SELECT * FROM auctions
+WHERE id = @id AND status = 'scheduled' AND starts_at <= now()
+FOR UPDATE SKIP LOCKED;
+
+-- name: SetAuctionStatus :one
+-- clear_winner drops the leading bidder when an auction closes without a sale. The
+-- highest bid is still recorded in the bids table; it simply did not win anything, and
+-- leaving the winner set would have the UI announce a winner for an unsold lot.
+UPDATE auctions
+SET status            = @status,
+    seq               = @seq,
+    current_winner_id = CASE WHEN @clear_winner::boolean THEN NULL ELSE current_winner_id END,
+    version           = version + 1,
+    updated_at        = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: ListImminentAuctions :many
+-- Auctions ending soon enough to be worth a precise timer.
+SELECT id, ends_at FROM auctions
+WHERE status = 'live' AND ends_at > now() AND ends_at <= now() + @horizon::interval
+ORDER BY ends_at
+LIMIT sqlc.arg('row_limit');
+
 -- name: SeedAuction :one
 -- Re-running the seeder refreshes the schedule so previously-seeded auctions become
 -- live again, without disturbing prices or bid counts.

@@ -33,6 +33,19 @@ func (p *Publisher) Bid(ctx context.Context, auctionID string, outcome BidOutcom
 	p.hub.PublishExcept(ctx, event, origin)
 	p.bus.Publish(ctx, event)
 
+	// A bid in the final seconds pushes the end time out. Everyone needs to see the
+	// clock move, including the bidder, so this one is not skipped.
+	if outcome.Extended {
+		extension := Event{
+			AuctionID: auctionID,
+			Seq:       outcome.ExtendedSeq,
+			Type:      ServerExtended,
+			Payload:   outcome.ExtensionEvent,
+		}
+		p.hub.Publish(ctx, extension)
+		p.bus.Publish(ctx, extension)
+	}
+
 	// Sent only to the user who just lost the lead; broadcasting it would tell the
 	// whole room who is losing.
 	if outcome.PreviousWinnerID != nil && *outcome.PreviousWinnerID != outcome.BidderID {
@@ -47,4 +60,13 @@ func (p *Publisher) Bid(ctx context.Context, auctionID string, outcome BidOutcom
 			},
 		})
 	}
+}
+
+// Lifecycle announces a status change such as an auction starting or ending.
+//
+// Call it only after the transaction has committed.
+func (p *Publisher) Lifecycle(ctx context.Context, auctionID string, seq int64, kind ServerMessageType, payload any) {
+	event := Event{AuctionID: auctionID, Seq: seq, Type: kind, Payload: payload}
+	p.hub.Publish(ctx, event)
+	p.bus.Publish(ctx, event)
 }

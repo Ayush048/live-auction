@@ -59,7 +59,12 @@ type Result struct {
 	PreviousWinnerID   *uuid.UUID
 	PreviousPriceCents int64
 
-	Extended bool
+	// Extended is set when anti-sniping pushed the end time out. The extension carries
+	// its own sequence number and event payload.
+	Extended       bool
+	ExtendedSeq    int64
+	ExtensionEvent realtime.ExtendedPayload
+
 	Replayed bool
 }
 
@@ -160,6 +165,14 @@ func (s *Service) Place(ctx context.Context, p Params) (Result, error) {
 	updated := auction.FromModel(updatedRow)
 	extended := updated.EndsAt.After(current.EndsAt)
 
+	// An extension is a second thing that happened, so it gets its own sequence
+	// number. Reusing the bid's would break the client rule of discarding anything at
+	// or below the last seq applied — the extension would be dropped as stale.
+	extendedSeq := seq
+	if extended {
+		extendedSeq = seq + 1
+	}
+
 	// The idempotency key is deliberately not stored on the event: auction_events is
 	// replayed to every subscriber, and the key belongs to one bidder. It is attached
 	// to the live message delivered to that bidder instead.
@@ -186,6 +199,28 @@ func (s *Service) Place(ctx context.Context, p Params) (Result, error) {
 		return Result{}, fmt.Errorf("insert auction event: %w", err)
 	}
 
+	extensionEvent := realtime.ExtendedPayload{
+		EndsAt:         updated.EndsAt,
+		ExtendedBySecs: int32(updated.EndsAt.Sub(current.EndsAt).Round(time.Second).Seconds()),
+	}
+	if extended {
+		extensionPayload, err := json.Marshal(extensionEvent)
+		if err != nil {
+			return Result{}, fmt.Errorf("encode extension event: %w", err)
+		}
+		if _, err := q.InsertAuctionEvent(ctx, gen.InsertAuctionEventParams{
+			AuctionID: p.AuctionID,
+			Seq:       extendedSeq,
+			Type:      string(realtime.ServerExtended),
+			Payload:   extensionPayload,
+		}); err != nil {
+			return Result{}, fmt.Errorf("insert extension event: %w", err)
+		}
+		if err := q.BumpAuctionSeq(ctx, gen.BumpAuctionSeqParams{Seq: extendedSeq, ID: p.AuctionID}); err != nil {
+			return Result{}, fmt.Errorf("bump auction seq: %w", err)
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return Result{}, fmt.Errorf("commit bid: %w", err)
 	}
@@ -198,6 +233,8 @@ func (s *Service) Place(ctx context.Context, p Params) (Result, error) {
 		PreviousWinnerID:   current.CurrentWinnerID,
 		PreviousPriceCents: current.CurrentPriceCents,
 		Extended:           extended,
+		ExtendedSeq:        extendedSeq,
+		ExtensionEvent:     extensionEvent,
 	}, nil
 }
 
@@ -218,14 +255,25 @@ func (s *Service) PlaceBid(ctx context.Context, req realtime.BidRequest) (realti
 		return realtime.BidOutcome{}, codeFor(err)
 	}
 
+	return result.Outcome(req.BidderID), nil
+}
+
+// Outcome converts a result into the publishable shape.
+//
+// Both transports go through this, so neither can forget a field — the extension
+// events were silently dropped when each built the struct by hand.
+func (r Result) Outcome(bidderID uuid.UUID) realtime.BidOutcome {
 	return realtime.BidOutcome{
-		Seq:                result.Seq,
-		BidderID:           req.BidderID,
-		Event:              result.Event,
-		Replayed:           result.Replayed,
-		PreviousWinnerID:   result.PreviousWinnerID,
-		PreviousPriceCents: result.PreviousPriceCents,
-	}, nil
+		Seq:                r.Seq,
+		BidderID:           bidderID,
+		Event:              r.Event,
+		Replayed:           r.Replayed,
+		PreviousWinnerID:   r.PreviousWinnerID,
+		PreviousPriceCents: r.PreviousPriceCents,
+		Extended:           r.Extended,
+		ExtendedSeq:        r.ExtendedSeq,
+		ExtensionEvent:     r.ExtensionEvent,
+	}
 }
 
 // codeFor maps a domain error to the code clients branch on.

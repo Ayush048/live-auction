@@ -16,6 +16,7 @@ import (
 	"liveauction/internal/auction"
 	"liveauction/internal/bid"
 	"liveauction/internal/db/gen"
+	"liveauction/internal/lifecycle"
 	"liveauction/internal/realtime"
 	"liveauction/internal/user"
 )
@@ -34,6 +35,7 @@ type handlers struct {
 	queries    *gen.Queries
 	bids       *bid.Service
 	publisher  *realtime.Publisher
+	closer     *lifecycle.Closer
 	sse        *realtime.SSE
 	users      *user.Service
 	tokens     *user.Tokens
@@ -153,6 +155,11 @@ func (h *handlers) getAuction(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, r, h.log, "malformed auction id")
 		return
 	}
+
+	// Closes an auction whose time has passed but which is still marked live. On a
+	// host that sleeps the ticker is not running, so this is what guarantees nobody
+	// ever sees a stale "live" auction.
+	h.closer.CloseIfDue(r.Context(), id)
 
 	row, err := h.queries.GetAuctionByID(r.Context(), id)
 	if err != nil {
@@ -340,13 +347,12 @@ func (h *handlers) placeBid(w http.ResponseWriter, r *http.Request) {
 	//
 	// A replay wrote nothing, so there is nothing to announce.
 	if !result.Replayed {
-		h.publisher.Bid(r.Context(), auctionID.String(), realtime.BidOutcome{
-			Seq:                result.Seq,
-			BidderID:           bidder.ID,
-			Event:              result.Event,
-			PreviousWinnerID:   result.PreviousWinnerID,
-			PreviousPriceCents: result.PreviousPriceCents,
-		}, nil)
+		h.publisher.Bid(r.Context(), auctionID.String(), result.Outcome(bidder.ID), nil)
+
+		// Anti-sniping moved the end time, so the armed timer is now wrong.
+		if result.Extended {
+			h.closer.Reschedule(auctionID, result.Auction.EndsAt)
+		}
 	}
 
 	writeJSON(w, h.log, http.StatusCreated, placeBidResponse{

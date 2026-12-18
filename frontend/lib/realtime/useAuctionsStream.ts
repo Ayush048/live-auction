@@ -4,14 +4,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { apiUrl } from "@/lib/api/client";
-import { auctionKeys, type ListAuctionsResponse } from "@/lib/api/auctions";
-import { syncServerTime } from "@/lib/time/clock";
+import { applyToList } from "@/lib/realtime/apply";
 import { parseServerMessage } from "@/lib/types/protocol";
 
+/** Lifecycle events that can change a catalogue card. */
+const SUBSCRIBED_EVENTS = ["bid_placed", "extended", "ended", "started"] as const;
+
 /**
- * Streams live prices for a whole page of auctions over one connection.
+ * Streams live updates for a whole page of auctions over one connection.
  *
- * One `EventSource` per card would mean a dozen connections, which on HTTP/1.1 collides
+ * One EventSource per card would mean a dozen connections, which on HTTP/1.1 collides
  * with the browser's six-per-origin limit — the catalogue would simply stop updating
  * past the sixth card. The server multiplexes them instead.
  *
@@ -31,35 +33,15 @@ export function useAuctionsStream(auctionIds: string[], status?: string): void {
     url.searchParams.set("ids", key);
     const source = new EventSource(url);
 
-    const onBidPlaced = (raw: MessageEvent<string>) => {
+    const onMessage = (raw: MessageEvent<string>) => {
       const message = parseServerMessage(raw.data);
-      if (!message || message.type !== "bid_placed") return;
-
-      syncServerTime(message.serverTime);
-      const bid = message.payload;
-
-      queryClient.setQueryData<ListAuctionsResponse>(auctionKeys.list(status), (previous) => {
-        if (!previous) return previous;
-        return {
-          ...previous,
-          serverTime: message.serverTime,
-          auctions: previous.auctions.map((auction) =>
-            auction.id === message.auctionId
-              ? {
-                  ...auction,
-                  currentPriceCents: bid.amountCents,
-                  minNextBidCents: bid.minNextBidCents,
-                  bidCount: bid.bidCount,
-                  currentWinnerName: bid.bidderName,
-                  endsAt: bid.endsAt,
-                }
-              : auction,
-          ),
-        };
-      });
+      if (!message) return;
+      applyToList(queryClient, status, message);
     };
 
-    source.addEventListener("bid_placed", onBidPlaced as EventListener);
+    for (const name of SUBSCRIBED_EVENTS) {
+      source.addEventListener(name, onMessage as EventListener);
+    }
 
     return () => source.close();
   }, [key, status, queryClient]);

@@ -35,7 +35,18 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
   const connection = useConnectionStatus();
   const [outbid, setOutbid] = useState<OutbidPayload | null>(null);
   const [shake, setShake] = useState(0);
+  const [extended, setExtended] = useState(0);
   const dismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Detects the end time moving, which is anti-sniping having fired. Derived during
+  // render rather than synced in an effect.
+  const [seenEndsAt, setSeenEndsAt] = useState(data.auction.endsAt);
+  if (seenEndsAt !== data.auction.endsAt) {
+    setSeenEndsAt(data.auction.endsAt);
+    if (Date.parse(data.auction.endsAt) > Date.parse(seenEndsAt)) {
+      setExtended((count) => count + 1);
+    }
+  }
 
   const live = data.auction.status === "live";
   const closed = data.auction.status.startsWith("ended") || data.auction.status === "cancelled";
@@ -88,13 +99,44 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
           />
         </div>
 
-        <CountdownTimer
-          endsAt={auction.endsAt}
-          initialNow={initialNow}
-          label={closed ? "Closed" : "Ends in"}
-          size="lg"
-          className="mt-6"
-        />
+        <div key={extended} className={extended > 0 ? "extended-pop" : undefined}>
+          <CountdownTimer
+            endsAt={auction.endsAt}
+            initialNow={initialNow}
+            label={closed ? "Closed" : "Ends in"}
+            size="lg"
+            className="mt-6"
+          />
+        </div>
+
+        {extended > 0 && live ? (
+          <p role="status" className="mt-3 text-sm text-warn">
+            Auction extended — someone bid in the final seconds.
+          </p>
+        ) : null}
+
+        {closed ? (
+          <div className="mt-6 rounded-xl border border-border bg-bg-raised px-4 py-4">
+            {auction.status === "ended_sold" && auction.currentWinnerName ? (
+              <>
+                <p className="text-xs tracking-[0.08em] text-text-muted uppercase">Winner</p>
+                <p className="mt-1 text-lg font-medium text-accent">{auction.currentWinnerName}</p>
+                <p className="mt-1 font-mono text-sm tabular-nums text-text-secondary">
+                  {formatCents(auction.currentPriceCents)}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">Not sold</p>
+                <p className="mt-1 text-sm text-text-muted">
+                  {auction.bidCount === 0
+                    ? "This auction ended without any bids."
+                    : "Bidding did not reach the seller's reserve price."}
+                </p>
+              </>
+            )}
+          </div>
+        ) : null}
 
         {outbid ? (
           <p
@@ -117,7 +159,7 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
             disabled={!live}
             disabledReason={
               closed
-                ? auction.currentWinnerName
+                ? auction.status === "ended_sold" && auction.currentWinnerName
                   ? `Won by ${auction.currentWinnerName} at ${formatCents(auction.currentPriceCents)}.`
                   : "This auction closed without a winner."
                 : "This auction has not started yet."

@@ -152,6 +152,7 @@ interface ServerMessageBase {
 
 export type ServerMessage =
   | (ServerMessageBase & { type: 'snapshot'; payload: SnapshotPayload })
+  | (ServerMessageBase & { type: 'started'; payload: AuctionState })
   | (ServerMessageBase & { type: 'bid_placed'; payload: BidPlacedPayload })
   | (ServerMessageBase & { type: 'outbid'; payload: OutbidPayload })
   | (ServerMessageBase & { type: 'extended'; payload: ExtendedPayload })
@@ -167,6 +168,7 @@ export type ServerMessageType = ServerMessage['type'];
 
 const SERVER_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'snapshot',
+  'started',
   'bid_placed',
   'outbid',
   'extended',

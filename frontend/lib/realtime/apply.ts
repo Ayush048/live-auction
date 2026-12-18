@@ -51,6 +51,36 @@ export function applyToDetail(client: QueryClient, auctionId: string, message: S
         };
       }
 
+      case "extended":
+        // Anti-sniping pushed the end time out. Only the clock moves.
+        return {
+          ...previous,
+          auction: { ...previous.auction, endsAt: message.payload.endsAt },
+          seq: message.seq,
+          serverTime: message.serverTime,
+        };
+
+      case "ended":
+        return {
+          ...previous,
+          auction: {
+            ...previous.auction,
+            status: message.payload.status,
+            currentPriceCents: message.payload.finalPriceCents,
+            currentWinnerName: message.payload.winnerName,
+          },
+          seq: message.seq,
+          serverTime: message.serverTime,
+        };
+
+      case "started":
+        return {
+          ...previous,
+          auction: message.payload,
+          seq: message.seq,
+          serverTime: message.serverTime,
+        };
+
       case "presence":
         return { ...previous, viewers: message.payload.viewers };
 
@@ -66,27 +96,40 @@ export function applyToList(
   status: string | undefined,
   message: ServerMessage,
 ): void {
-  if (message.type !== "bid_placed") return;
+  if (message.type !== "bid_placed" && message.type !== "ended" && message.type !== "extended") return;
   syncServerTime(message.serverTime);
-  const bid = message.payload;
 
   client.setQueryData<ListAuctionsResponse>(auctionKeys.list(status), (previous) => {
     if (!previous) return previous;
     return {
       ...previous,
       serverTime: message.serverTime,
-      auctions: previous.auctions.map((auction) =>
-        auction.id === message.auctionId
-          ? {
+      auctions: previous.auctions.map((auction) => {
+        if (auction.id !== message.auctionId) return auction;
+
+        switch (message.type) {
+          case "bid_placed":
+            return {
               ...auction,
-              currentPriceCents: bid.amountCents,
-              minNextBidCents: bid.minNextBidCents,
-              bidCount: bid.bidCount,
-              currentWinnerName: bid.bidderName,
-              endsAt: bid.endsAt,
-            }
-          : auction,
-      ),
+              currentPriceCents: message.payload.amountCents,
+              minNextBidCents: message.payload.minNextBidCents,
+              bidCount: message.payload.bidCount,
+              currentWinnerName: message.payload.bidderName,
+              endsAt: message.payload.endsAt,
+            };
+          case "extended":
+            return { ...auction, endsAt: message.payload.endsAt };
+          case "ended":
+            return {
+              ...auction,
+              status: message.payload.status,
+              currentPriceCents: message.payload.finalPriceCents,
+              currentWinnerName: message.payload.winnerName,
+            };
+          default:
+            return auction;
+        }
+      }),
     };
   });
 }

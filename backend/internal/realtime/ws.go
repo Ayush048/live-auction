@@ -46,6 +46,12 @@ type BidOutcome struct {
 	// targeted outbid notice.
 	PreviousWinnerID   *uuid.UUID
 	PreviousPriceCents int64
+
+	// Extended reports anti-sniping having moved the end time, carrying its own
+	// sequence number so clients do not discard it as a duplicate of the bid.
+	Extended       bool
+	ExtendedSeq    int64
+	ExtensionEvent ExtendedPayload
 }
 
 // BidPlacer places bids.

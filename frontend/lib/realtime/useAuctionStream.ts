@@ -9,7 +9,7 @@ import { syncServerTime } from "@/lib/time/clock";
 import { parseServerMessage, type ServerMessage } from "@/lib/types/protocol";
 
 /** Event types the detail page currently handles. More arrive in Phases 4 and 5. */
-const SUBSCRIBED_EVENTS = ["snapshot", "bid_placed"] as const;
+const SUBSCRIBED_EVENTS = ["snapshot", "bid_placed", "extended", "ended", "started"] as const;
 
 const RECENT_BID_LIMIT = 20;
 

@@ -14,6 +14,7 @@ import (
 
 	"liveauction/internal/bid"
 	"liveauction/internal/db/gen"
+	"liveauction/internal/lifecycle"
 	"liveauction/internal/realtime"
 	"liveauction/internal/user"
 )
@@ -26,6 +27,7 @@ type Deps struct {
 	Queries        *gen.Queries
 	Bids           *bid.Service
 	Publisher      *realtime.Publisher
+	Closer         *lifecycle.Closer
 	SSE            *realtime.SSE
 	Users          *user.Service
 	Tokens         *user.Tokens
@@ -46,6 +48,7 @@ func Router(d Deps) http.Handler {
 		queries:    d.Queries,
 		bids:       d.Bids,
 		publisher:  d.Publisher,
+		closer:     d.Closer,
 		sse:        d.SSE,
 		users:      d.Users,
 		tokens:     d.Tokens,

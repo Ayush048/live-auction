@@ -115,6 +115,7 @@ type ServerMessageType string
 
 const (
 	ServerSnapshot  ServerMessageType = "snapshot"
+	ServerStarted   ServerMessageType = "started"
 	ServerBidPlaced ServerMessageType = "bid_placed"
 	ServerOutbid    ServerMessageType = "outbid"
 	ServerExtended  ServerMessageType = "extended"

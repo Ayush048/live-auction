@@ -16,6 +16,7 @@ import (
 	"liveauction/internal/db"
 	"liveauction/internal/db/gen"
 	"liveauction/internal/httpapi"
+	"liveauction/internal/lifecycle"
 	"liveauction/internal/realtime"
 	"liveauction/internal/user"
 )
@@ -49,10 +50,17 @@ func run() error {
 
 	hub := realtime.NewHub(log)
 	publisher := realtime.NewPublisher(hub, bus)
+	closer := lifecycle.NewCloser(pool, queries, publisher, log)
 	hubDone := make(chan struct{})
 	go func() {
 		defer close(hubDone)
 		hub.Run(ctx)
+	}()
+
+	lifecycleDone := make(chan struct{})
+	go func() {
+		defer close(lifecycleDone)
+		closer.Run(ctx)
 	}()
 	handler := httpapi.Router(httpapi.Deps{
 		Log:            log,
@@ -61,6 +69,7 @@ func run() error {
 		Queries:        queries,
 		Bids:           bids,
 		Publisher:      publisher,
+		Closer:         closer,
 		SSE:            realtime.NewSSE(bus, source, log),
 		WS:             realtime.NewServer(hub, source, bids, publisher, realtime.NewTickets(), cfg.AllowedOrigins, log),
 		Users:          user.NewService(queries),
@@ -92,6 +101,9 @@ func run() error {
 	// not race the clients still being torn down.
 	<-hubDone
 	log.Info("hub stopped")
+
+	<-lifecycleDone
+	log.Info("lifecycle stopped")
 	return nil
 }
 

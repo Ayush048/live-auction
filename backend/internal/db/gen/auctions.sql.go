@@ -10,7 +10,91 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const bumpAuctionSeq = `-- name: BumpAuctionSeq :exec
+UPDATE auctions SET seq = $1 WHERE id = $2
+`
+
+type BumpAuctionSeqParams struct {
+	Seq int64
+	ID  uuid.UUID
+}
+
+// Used when a bid also produces an extension event, which needs its own sequence
+// number so clients can tell the two apart.
+func (q *Queries) BumpAuctionSeq(ctx context.Context, arg BumpAuctionSeqParams) error {
+	_, err := q.db.Exec(ctx, bumpAuctionSeq, arg.Seq, arg.ID)
+	return err
+}
+
+const claimAuctionForClose = `-- name: ClaimAuctionForClose :one
+SELECT id, seller_id, title, description, image_url, start_price_cents, min_increment_cents, reserve_price_cents, current_price_cents, current_winner_id, bid_count, starts_at, ends_at, status, seq, version, created_at, updated_at FROM auctions
+WHERE id = $1 AND status = 'live' AND ends_at <= now()
+FOR UPDATE SKIP LOCKED
+`
+
+// SKIP LOCKED is what makes this safe with several instances running: two workers
+// never claim the same row, and neither waits on the other. Returning no row means
+// somebody else got there first, or the auction is no longer due.
+func (q *Queries) ClaimAuctionForClose(ctx context.Context, id uuid.UUID) (Auction, error) {
+	row := q.db.QueryRow(ctx, claimAuctionForClose, id)
+	var i Auction
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Title,
+		&i.Description,
+		&i.ImageUrl,
+		&i.StartPriceCents,
+		&i.MinIncrementCents,
+		&i.ReservePriceCents,
+		&i.CurrentPriceCents,
+		&i.CurrentWinnerID,
+		&i.BidCount,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+		&i.Seq,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const claimAuctionForStart = `-- name: ClaimAuctionForStart :one
+SELECT id, seller_id, title, description, image_url, start_price_cents, min_increment_cents, reserve_price_cents, current_price_cents, current_winner_id, bid_count, starts_at, ends_at, status, seq, version, created_at, updated_at FROM auctions
+WHERE id = $1 AND status = 'scheduled' AND starts_at <= now()
+FOR UPDATE SKIP LOCKED
+`
+
+func (q *Queries) ClaimAuctionForStart(ctx context.Context, id uuid.UUID) (Auction, error) {
+	row := q.db.QueryRow(ctx, claimAuctionForStart, id)
+	var i Auction
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Title,
+		&i.Description,
+		&i.ImageUrl,
+		&i.StartPriceCents,
+		&i.MinIncrementCents,
+		&i.ReservePriceCents,
+		&i.CurrentPriceCents,
+		&i.CurrentWinnerID,
+		&i.BidCount,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+		&i.Seq,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
 
 const createAuction = `-- name: CreateAuction :one
 INSERT INTO auctions (seller_id, title, description, image_url,
@@ -226,6 +310,99 @@ func (q *Queries) ListAuctions(ctx context.Context, arg ListAuctionsParams) ([]L
 	return items, nil
 }
 
+const listDueAuctionIDs = `-- name: ListDueAuctionIDs :many
+SELECT id FROM auctions
+WHERE status = 'live' AND ends_at <= now()
+ORDER BY ends_at
+LIMIT $1
+`
+
+// Auctions whose end time has passed but which are still marked live.
+func (q *Queries) ListDueAuctionIDs(ctx context.Context, rowLimit int32) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listDueAuctionIDs, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImminentAuctions = `-- name: ListImminentAuctions :many
+SELECT id, ends_at FROM auctions
+WHERE status = 'live' AND ends_at > now() AND ends_at <= now() + $1::interval
+ORDER BY ends_at
+LIMIT $2
+`
+
+type ListImminentAuctionsParams struct {
+	Horizon  pgtype.Interval
+	RowLimit int32
+}
+
+type ListImminentAuctionsRow struct {
+	ID     uuid.UUID
+	EndsAt time.Time
+}
+
+// Auctions ending soon enough to be worth a precise timer.
+func (q *Queries) ListImminentAuctions(ctx context.Context, arg ListImminentAuctionsParams) ([]ListImminentAuctionsRow, error) {
+	rows, err := q.db.Query(ctx, listImminentAuctions, arg.Horizon, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListImminentAuctionsRow{}
+	for rows.Next() {
+		var i ListImminentAuctionsRow
+		if err := rows.Scan(&i.ID, &i.EndsAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStartingAuctionIDs = `-- name: ListStartingAuctionIDs :many
+SELECT id FROM auctions
+WHERE status = 'scheduled' AND starts_at <= now()
+ORDER BY starts_at
+LIMIT $1
+`
+
+func (q *Queries) ListStartingAuctionIDs(ctx context.Context, rowLimit int32) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listStartingAuctionIDs, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const seedAuction = `-- name: SeedAuction :one
 INSERT INTO auctions (id, seller_id, title, description, image_url,
                       start_price_cents, min_increment_cents, reserve_price_cents,
@@ -270,6 +447,58 @@ func (q *Queries) SeedAuction(ctx context.Context, arg SeedAuctionParams) (Aucti
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.Status,
+	)
+	var i Auction
+	err := row.Scan(
+		&i.ID,
+		&i.SellerID,
+		&i.Title,
+		&i.Description,
+		&i.ImageUrl,
+		&i.StartPriceCents,
+		&i.MinIncrementCents,
+		&i.ReservePriceCents,
+		&i.CurrentPriceCents,
+		&i.CurrentWinnerID,
+		&i.BidCount,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Status,
+		&i.Seq,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const setAuctionStatus = `-- name: SetAuctionStatus :one
+UPDATE auctions
+SET status            = $1,
+    seq               = $2,
+    current_winner_id = CASE WHEN $3::boolean THEN NULL ELSE current_winner_id END,
+    version           = version + 1,
+    updated_at        = now()
+WHERE id = $4
+RETURNING id, seller_id, title, description, image_url, start_price_cents, min_increment_cents, reserve_price_cents, current_price_cents, current_winner_id, bid_count, starts_at, ends_at, status, seq, version, created_at, updated_at
+`
+
+type SetAuctionStatusParams struct {
+	Status      string
+	Seq         int64
+	ClearWinner bool
+	ID          uuid.UUID
+}
+
+// clear_winner drops the leading bidder when an auction closes without a sale. The
+// highest bid is still recorded in the bids table; it simply did not win anything, and
+// leaving the winner set would have the UI announce a winner for an unsold lot.
+func (q *Queries) SetAuctionStatus(ctx context.Context, arg SetAuctionStatusParams) (Auction, error) {
+	row := q.db.QueryRow(ctx, setAuctionStatus,
+		arg.Status,
+		arg.Seq,
+		arg.ClearWinner,
+		arg.ID,
 	)
 	var i Auction
 	err := row.Scan(
