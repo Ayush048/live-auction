@@ -1,5 +1,13 @@
 # Deployment
 
+Currently deployed:
+
+| | |
+| --- | --- |
+| Frontend | https://live-auction-alpha.vercel.app |
+| API | https://live-auction-api-203h.onrender.com |
+| Database | Neon, `liveauction`, aws-us-east-1 |
+
 Runs on free tiers: **Neon** for Postgres, **Render** for the API, **Vercel** for the
 frontend. All three are permanently free, not trials.
 

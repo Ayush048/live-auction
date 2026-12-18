@@ -1,5 +1,8 @@
 # Live Auction
 
+**Live at [live-auction-alpha.vercel.app](https://live-auction-alpha.vercel.app)** —
+the backend sleeps when idle, so the first load may take 30–60 seconds.
+
 A real-time auction platform. Sellers list items with a closing time, buyers bid, and
 every connected viewer sees the price move within milliseconds.
 
