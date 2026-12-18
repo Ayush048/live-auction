@@ -32,11 +32,14 @@ type listAuctionsResponse struct {
 // SSE without the client needing a second representation.
 type snapshotResponse struct {
 	realtime.SnapshotPayload
-	ImageURL    *string   `json:"imageUrl,omitempty"`
-	Description string    `json:"description"`
-	SellerName  string    `json:"sellerName"`
-	Seq         int64     `json:"seq"`
-	ServerTime  time.Time `json:"serverTime"`
+	ImageURL    *string `json:"imageUrl,omitempty"`
+	Description string  `json:"description"`
+	SellerName  string  `json:"sellerName"`
+	// Exposed so the client can tell the seller they cannot bid before they try.
+	// Display names are not unique, so the comparison has to be on the id.
+	SellerID   string    `json:"sellerId"`
+	Seq        int64     `json:"seq"`
+	ServerTime time.Time `json:"serverTime"`
 }
 
 // bidListResponse is the bid history for one auction, newest first.

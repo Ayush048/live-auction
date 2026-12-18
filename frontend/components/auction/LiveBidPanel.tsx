@@ -32,6 +32,7 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
   });
 
   const authenticated = useAuth((state) => state.status === "authenticated");
+  const userId = useAuth((state) => state.user?.id);
   const connection = useConnectionStatus();
   const [outbid, setOutbid] = useState<OutbidPayload | null>(null);
   const [shake, setShake] = useState(0);
@@ -50,6 +51,9 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
 
   const live = data.auction.status === "live";
   const closed = data.auction.status.startsWith("ended") || data.auction.status === "cancelled";
+  // The server rejects this anyway; saying so up front beats letting someone type an
+  // amount and then bounce off a 403.
+  const isSeller = userId !== undefined && userId === data.sellerId;
 
   const handleOutbid = useCallback((payload: OutbidPayload) => {
     setOutbid(payload);
@@ -158,9 +162,11 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
             auctionId={auctionId}
             minNextBidCents={auction.minNextBidCents}
             incrementCents={auction.minIncrementCents}
-            disabled={!live}
+            disabled={!live || isSeller}
             disabledReason={
-              closed
+              isSeller && live
+                ? "This is your listing. Sellers cannot bid on their own auctions."
+                : closed
                 ? auction.status === "ended_sold" && auction.currentWinnerName
                   ? `Won by ${auction.currentWinnerName} at ${formatCents(auction.currentPriceCents)}.`
                   : "This auction closed without a winner."

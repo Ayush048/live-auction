@@ -19,6 +19,8 @@ export interface AuctionSnapshot extends SnapshotPayload {
   imageUrl?: string;
   description: string;
   sellerName: string;
+  /** Compared against the signed-in user; display names are not unique. */
+  sellerId: string;
   seq: number;
   serverTime: string;
 }
