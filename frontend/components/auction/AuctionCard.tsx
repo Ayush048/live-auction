@@ -1,7 +1,7 @@
-import Image from "next/image";
 import Link from "next/link";
 
 import { CountdownTimer } from "@/components/auction/CountdownTimer";
+import { ItemImage } from "@/components/auction/ItemImage";
 import { PriceDisplay } from "@/components/auction/PriceDisplay";
 import { StatusBadge } from "@/components/auction/StatusBadge";
 import { EdgeLitPanel } from "@/components/fx/EdgeLitPanel";
@@ -29,17 +29,14 @@ export function AuctionCard({ auction, initialNow }: Props) {
         }`}
       >
         <div className="relative aspect-[4/3] overflow-hidden bg-bg-raised">
-          {auction.imageUrl ? (
-            <Image
-              src={auction.imageUrl}
-              alt=""
-              fill
-              sizes="(max-width: 768px) 100vw, 33vw"
-              className={`object-cover transition-transform duration-500 group-hover:scale-[1.03] ${
-                ended ? "saturate-50" : ""
-              }`}
-            />
-          ) : null}
+          <ItemImage
+            src={auction.imageUrl}
+            alt=""
+            sizes="(max-width: 768px) 100vw, 33vw"
+            className={`object-cover transition-transform duration-500 group-hover:scale-[1.03] ${
+              ended ? "saturate-50" : ""
+            }`}
+          />
           <div className="absolute top-3 left-3">
             <StatusBadge status={auction.status} />
           </div>

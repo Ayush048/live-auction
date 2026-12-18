@@ -91,7 +91,9 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
           <StatusBadge status={auction.status} />
         </div>
 
-        <div key={shake} className={shake > 0 ? "outbid-shake" : undefined}>
+        {/* Keys are prefixed because these two are siblings and both counters start
+            at 0; bumping the counter restarts the animation without extra state. */}
+        <div key={`shake-${shake}`} className={shake > 0 ? "outbid-shake" : undefined}>
           <PriceDisplay
             valueCents={auction.currentPriceCents}
             size="lg"
@@ -99,7 +101,7 @@ export function LiveBidPanel({ auctionId, initialData }: Props) {
           />
         </div>
 
-        <div key={extended} className={extended > 0 ? "extended-pop" : undefined}>
+        <div key={`extended-${extended}`} className={extended > 0 ? "extended-pop" : undefined}>
           <CountdownTimer
             endsAt={auction.endsAt}
             initialNow={initialNow}

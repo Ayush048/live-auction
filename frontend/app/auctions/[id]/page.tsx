@@ -1,7 +1,7 @@
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ItemImage } from "@/components/auction/ItemImage";
 import { LiveBidPanel } from "@/components/auction/LiveBidPanel";
 import { EdgeLitPanel } from "@/components/fx/EdgeLitPanel";
 import { getAuction } from "@/lib/api/auctions";
@@ -34,22 +34,19 @@ export default async function AuctionDetailPage({ params }: { params: Promise<{ 
       <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
         <div className="space-y-6">
           <EdgeLitPanel className="relative aspect-[4/3] overflow-hidden">
-            {snapshot.imageUrl ? (
-              <Image
-                src={snapshot.imageUrl}
-                alt={snapshot.auction.title}
-                fill
-                sizes="(max-width: 1024px) 100vw, 55vw"
-                priority
-                className="object-cover"
-              />
-            ) : null}
+            <ItemImage
+              src={snapshot.imageUrl}
+              alt={snapshot.auction.title}
+              sizes="(max-width: 1024px) 100vw, 55vw"
+              priority
+              className="object-cover"
+            />
           </EdgeLitPanel>
 
           <EdgeLitPanel className="p-6 sm:p-7">
             <h2 className="mb-3 text-xs font-medium tracking-[0.08em] text-text-muted uppercase">About this lot</h2>
             <p className="leading-relaxed text-text-secondary">
-              {snapshot.description || "No description provided."}
+              {snapshot.description || "The seller did not provide a description."}
             </p>
           </EdgeLitPanel>
         </div>
