@@ -20,6 +20,17 @@ type Props = {
   disabledReason?: string;
 };
 
+function newBidKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+
+  // On HTTP LAN origins, getRandomValues is available even though randomUUID is not.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
 function messageFor(error: unknown): string {
   if (error instanceof ApiError) {
     const body = error.body as Partial<ErrorPayload> | null;
@@ -41,7 +52,7 @@ export function BidForm({ auctionId, minNextBidCents, incrementCents, disabled, 
 
   const mutation = useMutation({
     mutationFn: async (amountCents: number) => {
-      const idempotencyKey = crypto.randomUUID();
+      const idempotencyKey = newBidKey();
 
       // Over the socket when one is open: the confirmation arrives on the same channel
       // as everyone else's updates, so there is nothing to reconcile afterwards. REST
