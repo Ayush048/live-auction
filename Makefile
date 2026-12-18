@@ -2,9 +2,11 @@
 POSTGRES_PASSWORD ?= devpassword
 JWT_SECRET ?= dev-only-secret-do-not-use-in-production-32b
 DATABASE_URL ?= postgres://liveauction:$(POSTGRES_PASSWORD)@localhost:5432/liveauction?sslmode=disable
+# Tests and load tests use their own database so they can never touch development data.
+TEST_DATABASE_URL ?= postgres://liveauction:$(POSTGRES_PASSWORD)@localhost:5432/liveauction_test?sslmode=disable
 export
 
-.PHONY: up down migrate-up migrate-down generate seed api web test lint
+.PHONY: up down db-setup migrate-up migrate-down migrate-test generate seed api api-test web test test-unit lint clean-testdata
 
 up:
 	docker compose up -d --wait
@@ -12,8 +14,20 @@ up:
 down:
 	docker compose down
 
+# Creates the test database on a volume that already exists. New volumes get it from
+# docker/initdb instead.
+db-setup:
+	@docker compose exec -T postgres psql -U liveauction -d liveauction -tAc \
+	  "SELECT 1 FROM pg_database WHERE datname = 'liveauction_test'" | grep -q 1 \
+	  || docker compose exec -T postgres createdb -U liveauction liveauction_test
+	@$(MAKE) --no-print-directory migrate-test
+	@echo "test database ready: liveauction_test"
+
 migrate-up:
 	migrate -path backend/migrations -database "$$DATABASE_URL" up
+
+migrate-test:
+	@migrate -path backend/migrations -database "$$TEST_DATABASE_URL" up 2>&1 | grep -v "no change" || true
 
 migrate-down:
 	migrate -path backend/migrations -database "$$DATABASE_URL" down 1
@@ -46,8 +60,20 @@ api:
 web:
 	cd frontend && unset PORT && exec pnpm dev
 
-test:
+# Runs against liveauction_test, never the development database. testsupport refuses
+# to connect to anything whose name does not end in _test.
+test: db-setup
 	cd backend && go test -race ./...
+
+# Just the pure tests, for when Postgres is not running.
+test-unit:
+	cd backend && go test -race ./internal/auction/ ./internal/realtime/
+
+# An API pointed at the test database, for running the k6 scripts and cmd/loadtest
+# without filling the development catalogue with generated auctions.
+api-test: db-setup
+	cd backend && go build -o bin/api ./cmd/api && \
+	  DATABASE_URL="$$TEST_DATABASE_URL" PPROF_ENABLED=true PORT=8081 exec ./bin/api
 
 lint:
 	cd backend && go vet ./...

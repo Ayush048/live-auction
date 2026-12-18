@@ -3,7 +3,6 @@ package user_test
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -11,27 +10,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"liveauction/internal/db/gen"
+	"liveauction/internal/testsupport"
 	"liveauction/internal/user"
 )
 
 func testQueries(t *testing.T) (*gen.Queries, *pgxpool.Pool) {
 	t.Helper()
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		url = "postgres://liveauction:devpassword@localhost:5432/liveauction?sslmode=disable"
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	pool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		t.Skipf("database unavailable: %v", err)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		t.Skipf("database unavailable: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testsupport.Pool(t)
 	return gen.New(pool), pool
 }
 

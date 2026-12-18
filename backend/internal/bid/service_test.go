@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -15,28 +14,15 @@ import (
 	"liveauction/internal/auction"
 	"liveauction/internal/bid"
 	"liveauction/internal/db/gen"
+	"liveauction/internal/testsupport"
 )
 
 // These tests run against a real Postgres, because the behaviour under test is row
-// locking and there is no way to exercise that with a fake. Phase 6 replaces the shared
-// dev database with testcontainers.
+// locking and there is no way to exercise that with a fake. testsupport refuses to
+// connect to anything that is not a dedicated test database.
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		url = "postgres://liveauction:devpassword@localhost:5432/liveauction?sslmode=disable"
-	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		t.Skipf("database unavailable: %v", err)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		t.Skipf("database unavailable: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return testsupport.Pool(t)
 }
 
 type fixture struct {
