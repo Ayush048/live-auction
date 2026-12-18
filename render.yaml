@@ -1,9 +1,8 @@
 # Render Blueprint. Create the service from this file rather than clicking through the
 # dashboard, so the configuration is reviewable and reproducible.
 #
-# Two values are deliberately not set here and must be filled in once:
-#   DATABASE_URL     the pooled connection string from Neon
-#   ALLOWED_ORIGINS  the Vercel URL, which does not exist until the frontend deploys
+# DATABASE_URL is the one value not set here: it carries a password, so Render asks
+# for it rather than reading it from a file in the repository.
 services:
   - type: web
     name: live-auction-api
@@ -45,5 +44,8 @@ services:
       - key: DATABASE_URL
         sync: false
 
+      # Not a secret, so it is declared rather than prompted for: it is reviewable in
+      # git, and it drives both the CORS allow-list and the WebSocket Origin check, so
+      # a silent change to it is a security change.
       - key: ALLOWED_ORIGINS
-        sync: false
+        value: https://live-auction-alpha.vercel.app
