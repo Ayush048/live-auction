@@ -9,8 +9,10 @@ services:
     name: live-auction-api
     runtime: docker
     plan: free
-    # Closest free region to India; Render also offers oregon and frankfurt.
-    region: singapore
+    # Matched to the Neon region (aws-us-east-1). The bid transaction holds a row
+    # lock while it waits on the database, so cross-continent latency there is paid
+    # by every concurrent bidder, not just the one making the request.
+    region: virginia
 
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
