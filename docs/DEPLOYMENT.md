@@ -88,6 +88,14 @@ confusing: login appears to work, then refresh silently fails and the user is lo
 on reload. Dev uses `Lax` because `localhost:3000` and `localhost:8080` count as the
 same site.
 
+`SameSite=None` is necessary but not sufficient: a cross-site cookie is a third-party
+cookie, and a browser that blocks those produces exactly the same logged-out-on-reload
+symptom. The production cookie is therefore also `Partitioned` (CHIPS), which stores one
+copy per top-level site and so is not covered by the block. Browsers that do not
+implement CHIPS yet, and users who block cross-site cookies outright, will still be
+signed out on reload; the only complete fix is to serve the frontend and API from one
+registrable domain (`app.example.com` and `api.example.com`) and drop back to `Lax`.
+
 **CORS.** The allow-list is explicit, never `*`, because `*` is invalid once credentials
 are involved.
 

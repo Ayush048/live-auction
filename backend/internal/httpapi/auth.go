@@ -58,10 +58,22 @@ func (h *handlers) setRefreshCookie(w http.ResponseWriter, value string, expires
 		Secure:   h.production,
 		SameSite: http.SameSiteLaxMode,
 	}
-	if h.production {
-		cookie.SameSite = http.SameSiteNoneMode
-	}
+	crossSite(cookie, h.production)
 	http.SetCookie(w, cookie)
+}
+
+// crossSite marks a cookie usable from the frontend's site in production.
+//
+// SameSite=None alone is not enough: a cross-site cookie is a third-party cookie, and
+// browsers that block those drop it, so a reload finds no refresh token and signs the
+// user out. Partitioned (CHIPS) keeps it under that block by storing one copy per
+// top-level site, which is all this cookie ever needed.
+func crossSite(cookie *http.Cookie, production bool) {
+	if !production {
+		return
+	}
+	cookie.SameSite = http.SameSiteNoneMode
+	cookie.Partitioned = true
 }
 
 func (h *handlers) clearRefreshCookie(w http.ResponseWriter) {
@@ -74,9 +86,7 @@ func (h *handlers) clearRefreshCookie(w http.ResponseWriter) {
 		Secure:   h.production,
 		SameSite: http.SameSiteLaxMode,
 	}
-	if h.production {
-		cookie.SameSite = http.SameSiteNoneMode
-	}
+	crossSite(cookie, h.production)
 	http.SetCookie(w, cookie)
 }
 
