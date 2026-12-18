@@ -1,0 +1,35 @@
+title = "live-auction"
+
+# Start from the standard rules rather than replacing them.
+[extend]
+useDefault = true
+
+[allowlist]
+description = """
+Values that look like credentials but are published on purpose.
+
+Each one is listed individually rather than excluding whole files or disabling the
+rule, so anything that is not on this list still fails the scan. If a value here ever
+becomes real, it has to be removed from this file first, which is a deliberate speed
+bump.
+"""
+
+paths = [
+  # Templates of local configuration. Their contents are the defaults below.
+  '''\.env\.example$''',
+  '''\.env\.local\.example$''',
+]
+
+regexes = [
+  # Signing key used by the token tests. Never reaches a running server.
+  '''test-secret-at-least-32-bytes-long-ok''',
+  # Development default so `make api` starts without setup. Documented in
+  # .env.example as unusable in production.
+  '''dev-only-secret-do-not-use-in-production-32b''',
+  # CI-only equivalent, scoped to an ephemeral container.
+  '''ci-only-secret-not-used-anywhere-else-32''',
+  # Local Postgres password, matching docker-compose.
+  '''devpassword''',
+  # Test account password used across the integration suites.
+  '''a-good-password''',
+]
