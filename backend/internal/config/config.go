@@ -16,6 +16,10 @@ const SeededUserID = "11111111-1111-4111-8111-111111111111"
 // minJWTSecretLength matches the floor enforced by the token service.
 const minJWTSecretLength = 32
 
+// minMetricsTokenLength is short of the JWT floor because this token signs nothing; it
+// only has to be impractical to guess.
+const minMetricsTokenLength = 16
+
 // Config holds validated startup settings.
 type Config struct {
 	Port           string
@@ -25,6 +29,10 @@ type Config struct {
 	LogLevel       slog.Level
 	PprofEnabled   bool
 	JWTSecret      []byte
+
+	// MetricsToken guards /metrics. Empty leaves the endpoint unauthenticated, which
+	// Load only permits outside production.
+	MetricsToken string
 }
 
 func setting(key, fallback string) string {
@@ -64,5 +72,12 @@ func Load() (Config, error) {
 	}
 	cfg.JWTSecret = []byte(secret)
 	cfg.PprofEnabled = setting("PPROF_ENABLED", "false") == "true"
+	// Prometheus exposition is operational detail, not a secret, but it describes
+	// traffic and internals to anyone who asks. A managed host has no private network
+	// to hide it behind, so in production it is guarded or it is not served at all.
+	cfg.MetricsToken = os.Getenv("METRICS_TOKEN")
+	if cfg.MetricsToken != "" && len(cfg.MetricsToken) < minMetricsTokenLength {
+		return cfg, fmt.Errorf("METRICS_TOKEN must be at least %d bytes", minMetricsTokenLength)
+	}
 	return cfg, nil
 }

@@ -40,6 +40,10 @@ type Deps struct {
 
 	// PprofEnabled exposes /debug/pprof. Off by default and never on in production.
 	PprofEnabled bool
+
+	// MetricsToken is the bearer token a scraper must present at /metrics. Empty
+	// serves the endpoint openly outside production, and not at all within it.
+	MetricsToken string
 }
 
 // Router constructs the HTTP handler and its middleware.
@@ -151,9 +155,17 @@ func Router(d Deps) http.Handler {
 	// One stream covering many auctions, for the catalogue.
 	r.Get("/api/stream/auctions", h.streamAuctions)
 
-	// Unauthenticated on purpose: this is scraped from inside the network, and the
-	// deployment keeps it off the public ingress.
-	r.Handle("/metrics", promhttp.Handler())
+	// A managed host exposes every route on one public ingress, so there is no private
+	// network to rely on here: the token is the only thing between the outside world
+	// and a description of the system's traffic and internals.
+	switch {
+	case d.MetricsToken != "":
+		r.With(requireMetricsToken(d.MetricsToken)).Handle("/metrics", promhttp.Handler())
+	case d.Production:
+		log.Warn("METRICS_TOKEN is unset; /metrics will not be served")
+	default:
+		r.Handle("/metrics", promhttp.Handler())
+	}
 
 	if d.PprofEnabled {
 		log.Warn("pprof endpoints enabled; do not run this way in production")

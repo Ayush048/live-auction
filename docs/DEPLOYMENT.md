@@ -75,6 +75,21 @@ That one variable drives three things: the CORS allow-list, the WebSocket `Origi
 check, and nothing else — cookie flags key off `APP_ENV=prod`, which the blueprint
 already sets.
 
+## 5. Metrics
+
+Render serves every route from one public ingress, so `/metrics` is reachable from the
+internet and needs a token. The blueprint generates `METRICS_TOKEN`; read it from the
+Render dashboard and give it to whatever scrapes the endpoint:
+
+```
+curl -H "Authorization: Bearer $METRICS_TOKEN" https://<your-api>.onrender.com/metrics
+```
+
+Without the token the endpoint answers 404 rather than 401, so an unauthenticated
+caller cannot tell it is there. If `METRICS_TOKEN` is unset while `APP_ENV=prod`, the
+route is not registered at all and the API logs a warning at startup — a misconfigured
+deployment publishes nothing.
+
 ---
 
 ## Why the cross-origin setup is the way it is

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 	"strings"
 	"sync"
@@ -35,6 +36,25 @@ func bearerToken(r *http.Request) string {
 		return ""
 	}
 	return strings.TrimSpace(token)
+}
+
+// requireMetricsToken gates the Prometheus endpoint on a shared bearer token.
+//
+// The comparison is constant time: a scraper's token is fixed and long-lived, so a
+// byte-at-a-time comparison would leak it to anyone patient enough to measure.
+func requireMetricsToken(token string) func(http.Handler) http.Handler {
+	want := []byte(token)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if subtle.ConstantTimeCompare([]byte(bearerToken(r)), want) != 1 {
+				// 404 rather than 401: an unauthenticated caller learns nothing about
+				// whether metrics are served here at all.
+				http.NotFound(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // requireAuth rejects unauthenticated requests.

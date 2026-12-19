@@ -76,6 +76,7 @@ func run() error {
 		Tokens:         tokens,
 		Production:     cfg.Env == "prod",
 		PprofEnabled:   cfg.PprofEnabled,
+		MetricsToken:   cfg.MetricsToken,
 	})
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)

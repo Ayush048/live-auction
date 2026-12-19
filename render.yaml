@@ -40,6 +40,12 @@ services:
       - key: JWT_SECRET
         generateValue: true
 
+      # Render puts every route on one public ingress, so /metrics would otherwise
+      # describe the system's traffic and internals to anyone who asked. Generated
+      # for the same reason as JWT_SECRET: it never passes through a shell.
+      - key: METRICS_TOKEN
+        generateValue: true
+
       # sync: false means "ask me, do not read it from this file".
       - key: DATABASE_URL
         sync: false
